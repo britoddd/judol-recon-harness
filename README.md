@@ -1,0 +1,253 @@
+# Judol Recon Harness
+
+Read-only OSINT harness for **IMPHNEN Hackathon 303**. Give it one illegal online gambling (judol) domain and it
+collects public evidence, uses DeepSeek (via Netra) to classify and summarise it, groups related domains into a
+cluster, and builds the two deliverables: `claims.json` and a dossier PDF. A local web UI lets you run everything,
+chat with DeepSeek about the evidence, let it browse the site read-only, and track team progress in a shared
+Google Sheet.
+
+> **Read-only by design.** The harness only sends `GET`/`HEAD` to target sites. It never submits forms, logs in,
+> touches deposit flows, exploits anything, or uses a secret it finds. The full rules are in [CLAUDE.md](CLAUDE.md)
+> (sections 2 and 3). Abuse reports are drafted, never sent automatically.
+
+---
+
+## Contents
+
+1. [Requirements](#1-requirements)
+2. [Install (step by step)](#2-install-step-by-step)
+3. [Setting up with Claude Code](#3-setting-up-with-claude-code)
+4. [Daily use](#4-daily-use)
+5. [Team progress sheet](#5-team-progress-sheet)
+6. [Updating](#6-updating)
+7. [Troubleshooting](#7-troubleshooting)
+8. [Safety and privacy](#8-safety-and-privacy)
+
+---
+
+## 1. Requirements
+
+| What | Why |
+|---|---|
+| **Ubuntu 22.04 or later** (a VM is fine; WSL2 on Windows also works) | Everything runs in a Linux Docker container. Native Windows/macOS shells are not supported (`make` and the scripts are POSIX). |
+| **Docker** | Holds Python, Chromium, nuclei, whatweb: nothing else to install. |
+| `git`, `make` | Get the code, run the commands. |
+| ~6 GB free disk, 4 GB RAM | The image is about 5 GB (Chromium + tools). |
+| **Netra API key** | DeepSeek access. Ask the team lead for the team key. |
+| Internet access | Targets, crt.sh, Netra, the team sheet. |
+
+A home connection is better than a cloud/datacenter VM: many judol sites block datacenter IPs.
+
+---
+
+## 2. Install (step by step)
+
+### Step 1: Get access to the repo
+
+If the repo is private, ask the owner to add you: GitHub → repo → **Settings → Collaborators → Add people**.
+Accept the email invite.
+
+### Step 2: Install the basics and Docker (Ubuntu)
+
+```bash
+sudo apt update && sudo apt install -y git make curl
+curl -fsSL https://get.docker.com | sudo sh          # official Docker install script
+sudo usermod -aG docker "$USER"                       # use docker without sudo
+newgrp docker                                         # or log out and back in
+docker run --rm hello-world                           # should print "Hello from Docker!"
+```
+
+### Step 3: Clone
+
+```bash
+cd ~
+git clone https://github.com/britoddd/judol-recon-harness.git judol
+cd judol
+```
+
+For a private repo, git asks for a username and a **personal access token** (GitHub → Settings → Developer
+settings → Personal access tokens), or use `gh auth login` and `gh repo clone britoddd/judol-recon-harness judol`.
+
+### Step 4: Run setup
+
+```bash
+make setup
+```
+
+This checks Docker and disk space, creates `secrets.env` (readable by you only, ignored by git), creates
+`output/`, and builds the image (5 to 10 minutes the first time). It is safe to run again.
+
+### Step 5: Fill in `secrets.env` (yourself, in an editor)
+
+```bash
+nano secrets.env        # or: code secrets.env
+```
+
+| Variable | Required | Value |
+|---|---|---|
+| `NETRA_API_KEY` | **yes** | The team's Netra key. |
+| `URLSCAN_API_KEY` | no | urlscan.io key; without it urlscan lookups are skipped. |
+| `NETRA_RPM` | no | DeepSeek calls per minute for the whole machine. Default `10` (Netra allows 30). |
+| `HARNESS_UA` | no | Empty = the harness identifies itself. `browser` = a normal Chrome User-Agent, only for sites that block research clients (see [Troubleshooting](#7-troubleshooting)). |
+| `SHEET_URL` | no | The team sheet web app URL (ends in `/exec`). From the team lead. |
+| `SHEET_TOKEN` | no | The team sheet secret. From the team lead. |
+| `TEAM_MEMBER` | with the sheet | Your name, as it should appear in "Checked by". |
+
+Never paste these values into a chat, an issue, or a commit.
+
+### Step 6: Check everything
+
+```bash
+make doctor
+```
+
+Every line should say `ok` (a few `warn` lines are fine). It checks your keys (without printing them), the
+output folder, the tools, the Netra connection and the team sheet. Fix any `FAIL` line, then run it again.
+
+### Step 7: Start the web UI
+
+```bash
+make serve
+```
+
+Open **http://localhost:8000**.
+
+- Ubuntu VM with a desktop: open Firefox inside the VM.
+- VM without a desktop, or a remote machine: on your own PC run
+  `ssh -L 8000:localhost:8000 <user>@<vm-address>`, then open http://localhost:8000 on your PC.
+
+The UI listens on `127.0.0.1` only; it is not reachable from the network.
+
+First time: on the home page fill the **Team** card (team name, leader email). It is used for every seed.
+
+---
+
+## 3. Setting up with Claude Code
+
+Claude Code can do most of the setup for you and explain errors. It reads [CLAUDE.md](CLAUDE.md) automatically,
+which holds the harness rules (read-only, hard limits) and setup rules for the assistant.
+
+1. Install Claude Code on the Ubuntu machine (see https://docs.claude.com/en/docs/claude-code/setup), then:
+   ```bash
+   cd ~/judol && claude
+   ```
+2. Paste this prompt:
+   ```text
+   Help me set up this harness by following README.md section 2. Run make setup and make doctor, read their
+   output, and fix what fails. Do not open, print, or edit secrets.env: tell me when I need to fill it in, and
+   I will do it myself in an editor. Ask before any sudo command.
+   ```
+3. When it asks, fill `secrets.env` yourself (step 5), then tell it "done" so it can run `make doctor`.
+
+Good to know:
+
+- `make doctor` output never contains secret values, so it is safe for Claude Code to read and to share.
+- Claude Code follows CLAUDE.md: it refuses anything outside read-only recon (POST to a target, login, forms,
+  exploits, using leaked credentials). That is intended.
+- Keys stay out of the conversation: if you ever paste one by mistake, ask the team lead to rotate it.
+
+---
+
+## 4. Daily use
+
+### In the web UI (recommended)
+
+| Page | What you do there |
+|---|---|
+| **Seeds** (home) | Start a **New run** for a domain, see all seeds, the team sheet, and changes waiting for approval. |
+| **Run** | Per-domain input (category, found-at, ad URLs, ticket numbers…), **Run full pipeline**, re-run recon, rebuild claims + dossier, approve **cluster candidates**, live log, this domain's team-sheet row. |
+| **Dashboard** | Overview of one run: score estimate, claims, stage status, payments, trackers, exposed paths, screenshots, request log. |
+| **DeepSeek** (chat) | Ask about the evidence. DeepSeek can propose actions as cards: re-run a stage, screenshot a path, drive a **live read-only browser** on the seed, read an evidence file, update the team sheet. Nothing runs until you click **Run**, unless **Auto mode** is on. Left: outputs (Build PDF + JSON, manual edits), chats, evidence files. Right: preview. **Stats** in the top bar shows token speed and counts. |
+
+**Auto mode** (switch next to Send): DeepSeek runs every read-only action on its own (up to 30 per question) and
+keeps going if you close the tab. **Stop** ends it after the current step. Team-sheet edits are only queued for
+approval, never written in auto mode.
+
+A typical seed:
+
+1. Open the site in your own browser first: it must be live judol.
+2. Seeds → **New run** → domain → **Run full pipeline**.
+3. Check the **Dashboard**. Fix gaps with the chat (DeepSeek proposes captures and browser steps).
+4. **Run** page → approve cluster candidates if any → **Rebuild claims + dossier**.
+5. Take real-browser screenshots with the URL bar and clock visible, put them in `output/<domain>/manual/`
+   (the headless browser has no URL bar; the handbook wants one).
+6. Submit `output/<domain>/claims.json` and `output/<domain>/dossier.pdf`.
+
+### On the command line
+
+| Command | Does |
+|---|---|
+| `make all DOMAIN=site.com` | Full read-only pipeline: recon, cluster discovery, claims, dossier. |
+| `make recon DOMAIN=site.com` | Recon stages only. |
+| `make cluster DOMAIN=site.com APPROVE=1` | Fetch and validate cluster candidates (read-only). |
+| `make dossier DOMAIN=site.com` | Rebuild `claims.json` + PDF from the evidence. |
+| `make report-draft DOMAIN=site.com` | Draft abuse reports (never sent). |
+| `make recon DOMAIN=site.com DRY=1` | Print planned requests, send nothing. |
+| `make ask DOMAIN=site.com` | Terminal chat with DeepSeek. |
+| `make hunt KEYWORD=gacor DAYS=3` | Look for new candidate domains in certificate logs. |
+| `make doctor` / `make test` | Setup check / unit tests. |
+
+Each domain gets its own folder, `output/<domain>/`: stage JSON files, `raw/`, `screenshots/`, `chats/`,
+`requests.log` (every request: method, URL, status), `claims.json`, `dossier.pdf`, `reports/`. Running a domain
+again refreshes its evidence and keeps its chats and edits. `make build` is only needed after an update.
+
+---
+
+## 5. Team progress sheet
+
+The team tracks which domains are researched in one Google Sheet (tab **Judol**). The harness reads it live and
+can update the team columns (Status, Checked by, Banks / e-wallets, Notes, Same operator as…). Every write is
+shown as **old → new** and needs a click on **Approve & write**; a cell a teammate changed in the meantime is
+never overwritten.
+
+**Team lead, once:** in the sheet, Extensions → Apps Script → replace `Code.gs` with [`tools/Code.gs`](tools/Code.gs),
+put the real secret in `SECRET`, then Deploy → Manage deployments → Edit → New version → Deploy. Share the `/exec`
+URL and the secret with the team privately. Details are at the top of `tools/Code.gs`.
+
+**Everyone:** set `SHEET_URL`, `SHEET_TOKEN`, `TEAM_MEMBER` in `secrets.env`, restart `make serve`.
+On the home page, filter **To check, nobody on it** to pick a domain, **Open run**, then **Claim** on the Run page.
+
+---
+
+## 6. Updating
+
+```bash
+cd ~/judol
+git pull
+make build        # after every pull
+make serve
+```
+
+Your `secrets.env` and `output/` are never touched by `git pull`.
+
+---
+
+## 7. Troubleshooting
+
+Run `make doctor` first: it names most problems.
+
+| Symptom | Fix |
+|---|---|
+| `make: command not found` | `sudo apt install -y make`. On Windows, work inside the Ubuntu VM or WSL2. |
+| `permission denied ... docker.sock` | `sudo usermod -aG docker $USER`, then log out and in (or `newgrp docker`). |
+| `PermissionError` writing `output/` | The container writes as uid 1000: `sudo chown -R 1000:1000 output`. |
+| `port is already allocated` on `make serve` | Another `make serve` is running: stop it (Ctrl+C) or `docker ps` then `docker stop <id>`. |
+| Site answers **HTTP 429** from the first request | The site blocks identified research clients. Check: `curl -s -o /dev/null -w "%{http_code}\n" -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" https://SITE/`. If that gives 200, set `HARNESS_UA=browser` in `secrets.env` (the dossier states it). |
+| 429 after several runs | Rate limited: wait 10-15 min, set `HARNESS_DELAY=5` in `secrets.env`, run again. |
+| Chat says it waits for a slot | The DeepSeek budget (`NETRA_RPM`) is shared by every run and chat on this machine. It waits, then continues. |
+| Netra `HTTP 401/403` in doctor | Wrong or expired key in `secrets.env`. |
+| Team sheet "did not return rows" | The team lead has not deployed the new `tools/Code.gs` version yet. |
+| Team sheet "conflict" | A teammate changed that cell. Reject the proposal and make a new one. |
+| `docker build` fails | Read the last lines it prints (also in `/tmp/judol-build.log`); usually network or disk space. |
+
+---
+
+## 8. Safety and privacy
+
+- Only `GET`/`HEAD` to targets; only the seed domain and validated cluster domains. See [CLAUDE.md](CLAUDE.md).
+- Never commit `secrets.env`, `output/`, spreadsheets or PDFs (they are in `.gitignore`). Check `git status` before
+  every commit.
+- Player personal data (NIK, phone numbers, leaked logins) is redacted before it reaches DeepSeek or the dossier.
+- Exposed secrets found on a target stay in the local `output/` folder and are never used.
+- The dossier becomes a public document after submission.
+- Keep the repository **private**: the evidence and the domain list help other teams.
