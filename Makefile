@@ -1,0 +1,21 @@
+# Runs everything inside the container. Output lands in ./output on the host.
+IMAGE  ?= judol-recon
+INPUT  ?= input.json
+OUT    ?= $(CURDIR)/output
+APPROVE ?=
+DRY    ?=
+ENVFILE ?= secrets.env
+FLAGS  = $(if $(DOMAIN),--domain $(DOMAIN)) $(if $(APPROVE),--approve) $(if $(DRY),--dry-run)
+# Keys are passed at run time (shell env or secrets.env), never baked into the image.
+RUN    = docker run --rm -e NETRA_API_KEY -e URLSCAN_API_KEY $(if $(wildcard $(ENVFILE)),--env-file $(ENVFILE)) \
+         -v $(OUT):/work/output -v $(CURDIR)/$(INPUT):/work/input.json:ro $(IMAGE) --input /work/input.json
+
+.PHONY: build recon cluster claims dossier report-draft all test
+build:        ; docker build -t $(IMAGE) .
+recon:        ; $(RUN) recon $(FLAGS)
+cluster:      ; $(RUN) cluster $(FLAGS)
+claims:       ; $(RUN) claims $(FLAGS)
+dossier:      ; $(RUN) dossier $(FLAGS)
+report-draft: ; $(RUN) report-draft $(FLAGS)
+all:          ; $(RUN) all $(FLAGS)
+test:         ; docker run --rm --entrypoint python $(IMAGE) -m unittest discover -s tests -v

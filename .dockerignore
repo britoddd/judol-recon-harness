@@ -1,0 +1,8 @@
+output
+.git
+__pycache__
+*.pdf
+input*.json
+.env
+secrets.env
+*.tgz

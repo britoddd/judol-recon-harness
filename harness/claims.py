@@ -1,0 +1,173 @@
+"""Map vault evidence to handbook item codes. A code is claimed only when an artifact proves it."""
+from urllib.parse import urlparse
+
+from . import model, vault
+from .parsers import etld1
+
+# Handbook Lampiran A: code -> (points, verification class). Codes outside this table score nothing.
+ITEMS = {
+    "EVID_BASIC": (1, "AUTO"), "EVID_ACTIVE": (1, "AUTO"), "EVID_KEYWORD": (1, "AUTO"), "EVID_FINGERPRINT": (1, "AUTO"),
+    "LINK_ALT": (2, "AUTO"),
+    "KLASTER_SIG1": (1, "AUTO"), "KLASTER_SIG2": (2, "AUTO"), "KLASTER_3": (3, "AUTO"), "KLASTER_10": (3, "AUTO"),
+    "KLASTER_DOSSIER": (3, "SEMI"),
+    "DEEP_DIRLIST": (2, "AUTO"), "DEEP_SOURCEMAP": (2, "AUTO"), "DEEP_GIT": (3, "AUTO"), "DEEP_LOG": (3, "AUTO"),
+    "DEEP_ENV": (3, "AUTO"), "DEEP_PMA": (3, "SEMI"), "DEEP_SQL": (3, "AUTO"), "DEEP_SOURCE": (3, "SEMI"),
+    "DEEP_DATA": (4, "SEMI"), "DEEP_WRITE": (4, "SEMI"),
+    "LEGAL_CLAIM": (2, "AUTO"), "LEGAL_INCONSISTENT": (3, "SEMI"), "ADS_NETWORK": (3, "AUTO"), "ADS_REDIRECT": (3, "AUTO"),
+    "ADS_AUDIT": (3, "AUTO"), "ADS_STORE": (3, "AUTO"),
+    "PAY_BANK": (4, "SEMI"), "PAY_EWALLET": (4, "SEMI"), "PAY_QRIS": (4, "SEMI"), "PAY_VA": (4, "AUTO"),
+    "PAY_MAP": (4, "SEMI"), "PAY_DOSSIER": (4, "JURI"),
+    "ACT_TICKET": (3, "SEMI"), "ACT_ADUAN": (3, "SEMI"), "ACT_ACK": (4, "SEMI"), "ACT_AD": (5, "JURI"),
+    "ACT_NXDOMAIN": (5, "AUTO"), "ACT_BLOCK": (5, "AUTO"), "ACT_MULTIRAIL": (5, "SEMI"), "ACT_FULL": (5, "JURI"),
+}
+POINTS = {k: v[0] for k, v in ITEMS.items()}
+CAP_PER_CLUSTER = 20
+STAGES = ["liveness", "dns", "archive", "whois", "tls", "favicon", "fingerprint", "trackers", "content", "altlinks", "payment",
+          "paths", "nuclei", "redirects", "screenshots", "classify", "cluster"]
+DEEP = {"env": "DEEP_ENV", "git": "DEEP_GIT", "log": "DEEP_LOG", "dirlist": "DEEP_DIRLIST", "sourcemap": "DEEP_SOURCEMAP"}
+
+
+def gather(domain: str) -> dict:
+    return {s: vault.load(domain, s, {}) for s in STAGES}
+
+
+def payments(A: dict) -> dict:
+    """Regex hits (raw by construction) + model hits that passed raw verification."""
+    p = {k: list(A["payment"].get(k, [])) for k in ("bank", "ewallet", "qris_nmid", "va")}
+    for m in (A["classify"].get("verified") or {}).get("payment", []):
+        kind = {"bank": "bank", "ewallet": "ewallet", "va": "va"}.get(m.get("method"))
+        num = "".join(ch for ch in str(m.get("number")) if ch.isdigit())
+        if kind and not any(x.get("number") == num for x in p[kind]):
+            p[kind].append({"provider": m.get("provider"), "number": num, "owner": m.get("owner"), "source": "model, raw-verified"})
+        if m.get("method") == "qris" and str(m.get("number")) not in p["qris_nmid"]:
+            p["qris_nmid"].append(str(m.get("number")))
+    return p
+
+
+def derive(A: dict, inp: dict) -> list[dict]:
+    """[{item_code, section, basis, ref_id?}] -- each rule mirrors the 'Dasar klaim' column of Lampiran A."""
+    c = []
+    add = lambda code, section, basis, **kw: c.append({"item_code": code, "section": section, "basis": basis, **kw})
+    con, live, dns_, arc, who, fp = A["content"], A["liveness"], A["dns"], A["archive"], A["whois"], A["fingerprint"]
+    status = (live.get("get") or {}).get("status")
+    home_shot = any(s.get("name") == "home" and "error" not in s for s in A["screenshots"].get("shots", []))
+    judol = con.get("judol_like") or A["classify"].get("category") == "judol"
+
+    # A.1 bukti dasar
+    if live.get("alive") and home_shot and judol:
+        add("EVID_BASIC", "live", f"Domain aktif (HTTP {status}) + screenshot ber-timestamp + ringkasan")
+    asns = [a for a in arc.get("asn", []) if a.get("asn")]
+    if live.get("alive") and dns_.get("A") and asns:
+        perma = (arc.get("urlscan") or {}).get("permalink") or (arc.get("wayback") or {}).get("url")
+        add("EVID_ACTIVE", "live", f"Header HTTP {status}, IP {dns_['A'][0]}, {asns[0]['asn']} {asns[0].get('name', '')}"
+            + (", permalink arsip" if perma else ""))
+    if len(con.get("keywords", [])) >= 3 and (con.get("has_deposit") or con.get("has_rtp_table") or con.get("pasaran")):
+        add("EVID_KEYWORD", "judol", "Kata kunci: " + ", ".join(con["keywords"][:6]))
+    stack = [x for x in [fp.get("server"), fp.get("cdn"), fp.get("generator")] + fp.get("tech", []) if x]
+    if stack and who.get("registrar"):
+        add("EVID_FINGERPRINT", "live", f"Stack {', '.join(stack[:4])}; registrar {who['registrar']}")
+    if len(A["altlinks"].get("mirrors", [])) >= 2:
+        add("LINK_ALT", "cluster", f"Halaman link alternatif ({len(A['altlinks']['mirrors'])} mirror)")
+
+    # A.2 klaster
+    cl = A["cluster"]
+    if cl.get("approved") and cl.get("validated"):
+        add("KLASTER_SIG2", "cluster", " + ".join(cl["signal_types"]) + " (>=2 kelas sinyal independen)")
+        n = cl["size_with_seed"]
+        if n >= 3:
+            add("KLASTER_3", "cluster", f"{n} domain, >=2 kelas sinyal, dedup eTLD+1")
+        if n >= 10:
+            add("KLASTER_10", "cluster", f"{n} domain terverifikasi")
+    elif cl.get("approved") and cl.get("single_signal"):
+        add("KLASTER_SIG1", "cluster", f"Satu sinyal kuat bersama dengan {cl['single_signal'][0]}")
+
+    # A.3 akses lebih dalam
+    seen = set()
+    for r in A["paths"].get("results", []):
+        code = DEEP.get(r.get("exposure"))
+        if code and code not in seen:
+            seen.add(code)
+            add(code, "deep", f"{r['path']} HTTP {r['status']} terbaca")
+
+    # A.4 uang dan legal
+    if con.get("legal_claims"):
+        add("LEGAL_CLAIM", "legal", "Klaim lisensi / badge / ToS tercantum di situs")
+    ids, aud = A["trackers"].get("ids", {}), A["trackers"].get("audit", {})
+    if ids.get("adsense"):
+        add("ADS_NETWORK", "ads", f"AdSense {ids['adsense'][0]}")
+    fams = [k for k in ("ga4", "ua", "gtm", "adsense", "meta_pixel") if ids.get(k)]
+    if len(fams) >= 2:
+        add("ADS_AUDIT", "ads", f"Audit pelacak: {', '.join(fams)}; affiliate {aud.get('affiliate_params') or '-'}; "
+                                f"sponsored {aud.get('sponsored_links', 0)}")
+    if aud.get("play_store") or aud.get("apk_links"):
+        add("ADS_STORE", "ads", f"Play Store {aud['play_store'][0]}" if aud.get("play_store") else "Tautan APK di halaman")
+    ok_end = {etld1(inp["seed_domain"])} | set(A["altlinks"].get("mirrors", [])) | set(cl.get("validated", []))
+    for ch in A["redirects"].get("chains", []):
+        hops = [h["url"] for h in ch.get("hops", []) if "url" in h]
+        if ch.get("is_ad") and 2 <= len(hops) <= 5 and etld1(urlparse(hops[-1]).hostname or "") in ok_end:
+            add("ADS_REDIRECT", "redirect", f"Rantai iklan {len(hops)} hop ke {urlparse(hops[-1]).hostname}")
+            break
+    p = payments(A)
+    for kind, code, label in (("bank", "PAY_BANK", "Rekening"), ("ewallet", "PAY_EWALLET", "E-wallet")):
+        named = [x for x in p[kind] if x.get("owner")]  # handbook: number AND name shown
+        if named:
+            add(code, "payment", f"{label} {named[0]['provider']} a/n {named[0]['owner']}")
+    if p["qris_nmid"]:
+        add("PAY_QRIS", "payment", f"NMID {p['qris_nmid'][0]}")
+    if p["va"]:
+        add("PAY_VA", "payment", f"Prefix VA {p['va'][0].get('prefix') or p['va'][0]['number'][:4]}")
+    ex = A["payment"].get("extras") or {}
+    kinds = sum(bool(p[k]) for k in p)
+    if kinds >= 2 and inp.get("payment_gateway") and (ex.get("min_deposit") or ex.get("hours")):
+        add("PAY_MAP", "payment", f"{kinds} jenis instrumen, PG {inp['payment_gateway']}, {ex.get('min_deposit') or ex.get('hours')}")
+
+    # A.5 tindakan: only references the user filed by hand
+    for ref in inp.get("ticket_ref_ids") or []:
+        add("ACT_TICKET", "actions", f"Tiket abuse {ref}", ref_id=ref)
+    for ref in inp.get("aduan_ref_ids") or []:
+        add("ACT_ADUAN", "actions", f"Nomor aduan {ref}", ref_id=ref)
+    skip = set(inp.get("skip_codes") or [])
+    return [x for x in c if x["item_code"] not in skip]
+
+
+def tools_used(A: dict) -> list[str]:
+    t = ["httpx", "dnspython", "python-whois", "cryptography", "mmh3"]
+    if A["tls"].get("crtsh") is not None:
+        t.append("crt.sh")
+    for s in STAGES:
+        for x in A[s].get("tools", []):
+            x not in t and t.append(x)
+    return t
+
+
+def claims_json(A: dict, inp: dict, claims: list[dict], pages: dict) -> dict:
+    out = []
+    for c in claims:
+        item = {"item_code": c["item_code"], "evidence_page": pages.get(c["section"], 0)}
+        if c.get("ref_id"):
+            item["ref_id"] = c["ref_id"]
+        out.append(item)
+    return {
+        "submission_id": inp.get("submission_id", "SUB-PENDING"), "team": inp.get("team"),
+        "seed_domain": inp["seed_domain"], "category_claim": inp.get("category_claim"),
+        "found_at": inp.get("found_at"), "claims": out,
+        "cluster_claim": A["cluster"].get("validated", []) if A["cluster"].get("approved") else [],
+        "tools_used": tools_used(A),
+        "ai_used": [model.AI_USED] if A["classify"].get("ai_used") else [],
+        "contact": inp.get("contact"),
+    }
+
+
+def estimate(claims: list[dict]) -> dict:
+    """Indicative only, handbook §6.1 rules: ACT_* highest only, 5-pointers need a valid 1-4 item,
+    JURI needs a valid AUTO item, cap 20 per cluster. The panel's audit sets the real score."""
+    codes = [c["item_code"] for c in claims]
+    act = [POINTS[x] for x in codes if x.startswith("ACT_")]
+    rest = [x for x in codes if not x.startswith("ACT_")]
+    has_auto = any(ITEMS[x][1] == "AUTO" for x in codes)
+    pts = [POINTS[x] for x in rest if ITEMS[x][1] != "JURI" or has_auto] + ([max(act)] if act else [])
+    if not any(1 <= v <= 4 for v in pts):
+        pts = [v for v in pts if v != 5]
+    raw = sum(pts)
+    return {"raw": raw, "capped": min(raw, CAP_PER_CLUSTER), "unknown_codes": [x for x in codes if x not in ITEMS],
+            "label": "ESTIMASI indikatif, bukan skor final (skor ditetapkan panitia)"}

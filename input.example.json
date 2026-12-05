@@ -1,0 +1,17 @@
+{
+  "seed_domain": "contoh-slot123.xyz",
+  "category_claim": "judol",
+  "found_at": "2026-12-05T14:20:00+07:00",
+  "team": "Nama Tim",
+  "contact": "ketua@example.com",
+  "submission_id": "SUB-PENDING",
+
+  "deposit_path": "/deposit",
+  "ad_urls": [],
+  "candidates": [],
+  "payment_gateway": null,
+  "ticket_ref_ids": [],
+  "aduan_ref_ids": [],
+  "env_show_secrets": false,
+  "skip_codes": []
+}

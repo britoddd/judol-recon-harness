@@ -1,0 +1,7 @@
+output/
+.env
+secrets.env
+input.json
+__pycache__/
+*.tgz
+*.pdf
