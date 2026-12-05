@@ -6,6 +6,8 @@ import json
 import mimetypes
 import re
 import subprocess
+import threading
+import time
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -183,6 +185,38 @@ def start_run(seed: str, body: dict, trigger: str = "manual") -> str | None:
     return None
 
 
+# Seeds page "Rebuild all": `harness dossier` (claims.json + dossier.pdf + dashboard from saved artifacts, no request to
+# any site) for every seed that was built before, one at a time, so new claim rules reach every submission file.
+REBUILD: dict = {"running": False, "total": 0, "done": [], "failed": [], "skipped": [], "current": None, "finished": None}
+
+
+def rebuild_targets() -> list[str]:
+    return [s for s in seeds() if (vault.OUT / s / "claims.json").exists()]
+
+
+def rebuild_all() -> str | None:
+    if REBUILD["running"]:
+        return "a rebuild is already running"
+    todo = rebuild_targets()
+    if not todo:
+        return "nothing built yet: no seed has a claims.json"
+    REBUILD.update(running=True, total=len(todo), done=[], failed=[], skipped=[], current=None, finished=None)
+
+    def loop():
+        for s in todo:
+            REBUILD["current"] = s
+            if start_run(s, {"cmd": "dossier"}):  # busy with another run (e.g. auto-run): leave it alone
+                REBUILD["skipped"].append(s)
+                continue
+            while state(s)["state"] == "running":
+                time.sleep(1)
+            REBUILD["done" if state(s)["state"] == "done" else "failed"].append(s)
+        REBUILD.update(running=False, current=None, finished=utcnow())
+
+    threading.Thread(target=loop, daemon=True).start()
+    return None
+
+
 SID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
@@ -291,6 +325,8 @@ class H(BaseHTTPRequestHandler):
                 return self._json(200, sheet_state())
             if parts[1:] == ["autorun"]:
                 return self._json(200, {**autorun.load(), "sheet": sheet.enabled()})
+            if parts[1:] == ["rebuild"]:
+                return self._json(200, {**REBUILD, "built": len(rebuild_targets())})
             if parts[1:] == ["seeds"]:
                 return self._json(200, {"seeds": [{"seed": x, **state(x), "dashboard": (vault.OUT / x / "dashboard.html").exists()}
                                                   for x in seeds()]})
@@ -350,6 +386,9 @@ class H(BaseHTTPRequestHandler):
             if body.get("enabled") and not sheet.enabled():
                 return self._json(409, {"error": "connect the team sheet first (SHEET_URL, SHEET_TOKEN in secrets.env)"})
             return self._json(200, autorun.set_enabled(bool(body.get("enabled"))))
+        if parts == ["api", "rebuild"]:
+            err = rebuild_all()
+            return self._json(409, {"error": err}) if err else self._json(200, REBUILD)
         if parts == ["api", "new"]:
             try:
                 seed = normalize_domain(str(body.get("seed_domain", "")))

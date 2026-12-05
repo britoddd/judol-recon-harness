@@ -9,7 +9,8 @@ from pathlib import Path
 
 MODEL = "deepseek/deepseek-v4.1-flash:uncensored"  # handbook §4.1 — confirm on the Netra dashboard
 BASE_URL = (os.environ.get("NETRA_BASE_URL") or "https://api.netra.sh/v1").rstrip("/")  # override if Netra moves
-AI_USED = f"{MODEL} via {BASE_URL.split('://')[-1].split('/')[0]}"
+# committee example (contoh-claims.json): "<model> via Netra (<host>)"; the host is the one actually called
+AI_USED = f"{MODEL} via Netra ({BASE_URL.split('://')[-1].split('/')[0]})"
 RPM = int(os.environ.get("NETRA_RPM", "10"))  # team limit: 10 requests/minute (Netra's own cap is 30)
 _lock = threading.Lock()  # threads in this process; the file lock below covers other processes
 
