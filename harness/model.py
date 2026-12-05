@@ -8,8 +8,8 @@ import time
 from pathlib import Path
 
 MODEL = "deepseek/deepseek-v4.1-flash:uncensored"  # handbook §4.1 — confirm on the Netra dashboard
-BASE_URL = "https://api.netra.sh/v1"
-AI_USED = f"{MODEL} via api.netra.sh"
+BASE_URL = (os.environ.get("NETRA_BASE_URL") or "https://api.netra.sh/v1").rstrip("/")  # override if Netra moves
+AI_USED = f"{MODEL} via {BASE_URL.split('://')[-1].split('/')[0]}"
 RPM = int(os.environ.get("NETRA_RPM", "10"))  # team limit: 10 requests/minute (Netra's own cap is 30)
 _lock = threading.Lock()  # threads in this process; the file lock below covers other processes
 
@@ -83,20 +83,34 @@ def _client():
     return OpenAI(base_url=BASE_URL, api_key=os.environ["NETRA_API_KEY"], max_retries=0, timeout=120)
 
 
+def _text(r) -> str:
+    """Answer text of a completion, or "" when the endpoint sent no usable choice (seen with Netra: HTTP 200 with
+    choices=None). An empty answer is retried like a 5xx instead of crashing the caller."""
+    try:
+        return (r.choices[0].message.content or "").strip()
+    except (AttributeError, IndexError, TypeError):
+        return ""
+
+
 def chat(messages: list[dict], retries: int = 6) -> str | None:
-    """One completion. Rate-limited to RPM; 429 and 5xx are retried, not errors."""
+    """One completion. Rate-limited to RPM; 429, 5xx, timeouts, dropped connections and empty answers are
+    retried, not errors. Returns None when every attempt failed."""
     if not available():
         return None
-    from openai import APIStatusError, RateLimitError
+    from openai import APIConnectionError, APIStatusError, RateLimitError
 
     client = _client()
     for attempt in range(retries):
         wait_slot()
         try:
             r = client.chat.completions.create(model=MODEL, temperature=0, messages=messages)
-            return r.choices[0].message.content or ""
+            if out := _text(r):
+                return out
+            time.sleep(5 * (attempt + 1))  # empty answer: transient upstream hiccup
         except RateLimitError:  # 429 is back-pressure, not failure
             time.sleep(10 * (attempt + 1))
+        except APIConnectionError:  # includes timeouts
+            time.sleep(5 * (attempt + 1))
         except APIStatusError as e:
             if e.status_code < 500:
                 raise
@@ -107,7 +121,7 @@ def chat(messages: list[dict], retries: int = 6) -> str | None:
 def stream(messages: list[dict], on_wait=None, retries: int = 4):
     """Yield ("delta", text) while the answer generates, then ("usage", {...}) once.
     usage holds real token counts when the endpoint reports them; otherwise "estimated": True (chunk count)."""
-    from openai import APIStatusError, BadRequestError, RateLimitError
+    from openai import APIConnectionError, APIStatusError, BadRequestError, RateLimitError
 
     client = _client()
     extra = {"stream_options": {"include_usage": True}}
@@ -130,6 +144,9 @@ def stream(messages: list[dict], on_wait=None, retries: int = 4):
                     first = first or time.time()
                     chunks += 1
                     yield "delta", d
+            if not chunks:  # the stream ended without a word: nothing was shown, so retrying cannot repeat text
+                time.sleep(5 * (attempt + 1))
+                continue
             end = time.time()
             out_tok = usage.completion_tokens if usage else chunks
             gen = max(end - (first or end), 1e-6)
@@ -144,17 +161,31 @@ def stream(messages: list[dict], on_wait=None, retries: int = 4):
             if on_wait:
                 on_wait(10 * (attempt + 1))
             time.sleep(10 * (attempt + 1))
+        except APIConnectionError:  # timeout / dropped connection
+            if chunks:
+                raise RuntimeError("stream interrupted by a dropped connection") from None
+            time.sleep(5 * (attempt + 1))
         except APIStatusError as e:
             if e.status_code < 500 or chunks:  # never retry after text was sent: it would repeat
                 raise
             time.sleep(5 * (attempt + 1))
-    raise RuntimeError("rate limited or server error after retries")
+    raise RuntimeError("no answer from DeepSeek after retries (rate limit, server error or empty replies)")
 
 
-def ask_json(system: str, user: str) -> dict | None:
-    out = chat([{"role": "system", "content": system}, {"role": "user", "content": user}])
-    m = re.search(r"\{.*\}", out or "", re.S)
+def parse_json(text: str | None) -> dict | None:
+    m = re.search(r"\{.*\}", text or "", re.S)
     try:
-        return json.loads(m.group(0)) if m else None
+        j = json.loads(m.group(0)) if m else None
     except json.JSONDecodeError:
         return None
+    return j if isinstance(j, dict) and j else None
+
+
+def ask_json(system: str, user: str, attempts: int = 3) -> dict | None:
+    """A JSON answer, asked again when the reply is missing or not parseable JSON (the model sometimes adds prose
+    or truncates). None only when every attempt failed."""
+    msgs = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    for _ in range(attempts):
+        if (j := parse_json(chat(msgs))) is not None:
+            return j
+    return None
