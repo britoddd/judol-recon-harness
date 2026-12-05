@@ -32,6 +32,10 @@ You can also drive a live read-only browser on this seed, one step per block:
 ops: open (arg = path on this seed), click (arg = element id), hover (arg = element id), scroll (arg = pixels, negative = up),
 back, observe. After each step you get the URL, the numbered elements and the visible text; use those ids next.
 You cannot type. Elements marked [form] cannot be clicked. Other domains are blocked: report them instead.
+To read a local evidence file of this seed (no network, runs at once), give its path from the file list:
+```action
+{"action": "read", "path": "raw/paths/sitemap.xml", "why": "short reason"}
+```
 Never propose other domains, logins, registration, deposits, form submissions or anything that is not a read-only GET.
 After a run you receive the updated artifact as a [harness] message; then continue answering.
 To record progress in the team's Google Sheet (this seed's row), propose the cells to set:
@@ -63,6 +67,11 @@ def summary(domain: str) -> str:
     cj = vault.OUT / domain / "claims.json"
     if cj.exists():
         parts.append(f"## claims.json\n{cj.read_text(encoding='utf-8')[:3000]}")
+    base = vault.OUT / domain
+    if base.is_dir():
+        files = sorted(p.relative_to(base).as_posix() for p in base.rglob("*") if p.is_file()
+                       and p.suffix not in (".png", ".jpg", ".pdf") and p.parts[len(base.parts)] not in ("chats", "browse"))
+        parts.append("## evidence files (readable with the read action)" + chr(10) + chr(10).join(files[:200]))
     return "\n\n".join(parts) or "(no evidence yet: run make recon first)"
 
 

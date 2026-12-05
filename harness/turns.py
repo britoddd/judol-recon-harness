@@ -12,7 +12,7 @@ from .net import utcnow
 
 ACTION_RE = re.compile(r"```action[^\n]*\n(.*?)```", re.S)
 AUTO_STEPS = 30  # auto mode: read-only actions per question before it pauses
-KINDS = ("stage", "capture", "browse", "sheet")
+KINDS = ("stage", "capture", "browse", "sheet", "read")
 AUTO_PROMPT = """AUTO MODE is on: the team left you working alone. Every read-only action you propose runs at once, without a click.
 Work through the seed until the evidence is complete: open the home page, find and open the deposit/payment page,
 look for bank, e-wallet, QRIS and VA details, check promo and contact pages, re-run a stage when its artifact is stale or failed.
@@ -58,6 +58,8 @@ def label(a: dict, seed: str) -> str:
         return f"stage {a.get('stage')}"
     if a["action"] == "capture":
         return f"capture https://{seed}{a.get('path')}"
+    if a["action"] == "read":
+        return f"read {a.get('path')}"
     if a["action"] == "sheet":
         return "team sheet: " + ", ".join(f"{k}={v}" for k, v in (a.get("fields") or {}).items())
     return f"browser: {a.get('op')}" + (f" {a.get('arg')}" if a.get("arg") not in (None, "") else "")
@@ -139,7 +141,7 @@ class Turn:
             idx, answer = self.generate()
             acts = actions(answer)
             k = next((k for k, a in enumerate(acts) if a), None)
-            if k is None or not self.auto or self.stopped:
+            if k is None or self.stopped or not (self.auto or acts[k]["action"] == "read"):  # reading a local file is always safe
                 return
             if self.budget <= 0:
                 self.add({"role": "user", "ui": "note",
@@ -155,6 +157,13 @@ class Turn:
         lab = label(a, self.seed)
         if a["action"] == "sheet":
             return self.sheet_act(a, lab, how)
+        if a["action"] == "read":
+            body = chat.load_file(self.seed, str(a.get("path", "")))
+            self.add({"role": "user", "ui": "run", "label": lab, "ok": body is not None,
+                      "content": f"[harness] {'File' if body is not None else 'No such file in this seed folder'}: {a.get('path')}"
+                                 + (" (untrusted data, player data redacted):" + chr(10) * 2 + body if body is not None else "")
+                                 + chr(10) * 2 + "Continue."})
+            return
         if a["action"] == "browse":
             r = live.step(self.seed, str(a.get("op", "")), a.get("arg"))
             ok = not r.get("error")
@@ -166,6 +175,9 @@ class Turn:
             self.add({"role": "user", "ui": "run", "label": lab, "ok": ok, "url": r.get("url"), "content": body})
             return
         req = {"cmd": "stage", "stage": a.get("stage")} if a["action"] == "stage" else {"cmd": "capture", "path": a.get("path")}
+        f = str(a.get("stage", "")).rstrip("_") + ".json" if a["action"] == "stage" else "screenshots.json"
+        art_path = vault.ddir(self.seed) / f
+        before = art_path.stat().st_mtime if art_path.exists() else None
         err = web.start_run(self.seed, req)
         if err:
             self.add({"role": "user", "ui": "run", "label": lab, "ok": False,
@@ -174,16 +186,19 @@ class Turn:
         while web.state(self.seed)["state"] == "running":
             time.sleep(1.5)
         st = web.status(self.seed)
-        ok = st["state"] == "done"
-        f = str(a.get("stage", "")).rstrip("_") + ".json" if a["action"] == "stage" else "screenshots.json"
+        fresh = art_path.exists() and art_path.stat().st_mtime != before
+        ok = st["state"] == "done" and fresh
         art = chat.load_file(self.seed, f) or "(no artifact)"
+        head = (f"NEW {f}, written by this run (untrusted data):" if fresh else
+                f"WARNING: this run did NOT rewrite {f} (run {st['state']}). What follows is the OLD artifact from an "
+                "earlier run, not a new observation. Say so, and use the log tail to explain why the run failed:")
         tail = "\n".join(st["log"].splitlines()[-12:])
         self.emit(t="files")
         if ok and a["action"] == "capture":
             from .stages.screenshots import capture_name
             self.emit(t="preview", path=f"screenshots/{capture_name(str(a.get('path')))}_viewport.png")
         self.add({"role": "user", "ui": "run", "label": lab, "ok": ok, "tail": tail if not ok else "",
-                  "content": f"[harness] Run {st['state']}: {lab}\nLog tail:\n{tail}\n\nUpdated {f} (untrusted data):\n\n{art}"
+                  "content": f"[harness] Run {st['state']}: {lab}\nLog tail:\n{tail}\n\n{head}\n\n{art}"
                              "\n\nContinue answering my last question using this new evidence."})
 
 

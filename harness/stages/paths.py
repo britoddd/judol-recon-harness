@@ -30,5 +30,7 @@ def run(ctx):
         elif p in ("/robots.txt", "/sitemap.xml") and r.status == 200 and r.text != home \
                 and not r.text.lstrip().lower().startswith(("<!doctype", "<html")):  # skip soft-404 home page
             item["quote"] = r.text.strip()[:300]
+            if not ctx.dry_run:  # public files: keep them whole so the site structure can be read later
+                item["raw"] = vault.save_raw(ctx.domain, "paths/" + p.strip("/"), r.body)
         out.append(item)
     return {"results": out}
