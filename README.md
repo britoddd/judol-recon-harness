@@ -187,6 +187,7 @@ A typical seed:
 | `make ask DOMAIN=site.com` | Terminal chat with DeepSeek. |
 | `make hunt KEYWORD=gacor DAYS=3` | Look for new candidate domains in certificate logs. |
 | `make triage DOMAINS="a.com b.com"` (or `SITES=sites.txt`) | Quick score triage: cheap read-only stages only (~15-20 GET/HEAD per site, no crt.sh, nuclei, browser or DeepSeek). Prints claims already proven (now), likely extra items from a full run (potential), and dig / maybe / skip. Estimate only. |
+| `make triage SHEET=1` | The same quick triage for every team-sheet row still to check (Status empty or "To check", Checked by empty or yours, not triaged yet). Each row is locked first with a `⚑ TRIAGE scanning by <you>` segment in Notes, written only if Notes did not change meanwhile, so teammates' scanners never take the same row. Afterwards the lock becomes the result (`⚑ TRIAGE <date> by <you>: now X, potensi Y/20 -> dig`). A failed scan removes its lock; a lock older than 20 min counts as abandoned. Other Notes text is kept. |
 | `make doctor` / `make test` | Setup check / unit tests. |
 
 Each domain gets its own folder, `output/<domain>/`: stage JSON files, `raw/`, `screenshots/`, `chats/`,

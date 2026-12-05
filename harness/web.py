@@ -406,6 +406,11 @@ class H(BaseHTTPRequestHandler):
                     return self._json(200, inputs.seed_input(s))
                 if parts[2] == "status":
                     return self._json(200, status(s))
+                if parts[2] == "score":  # what to fill / run to raise the estimate (indicative, never the final score)
+                    try:
+                        return self._json(200, C.guide(s, inputs.load(None, s)))
+                    except ValueError as e:  # invalid saved input: say which field
+                        return self._json(400, {"error": str(e)})
                 if parts[2] == "sheet":
                     return self._json(200, sheet_state(s))
             return self._json(404, {"error": "not found"})

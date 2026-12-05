@@ -208,3 +208,89 @@ def estimate(claims: list[dict]) -> dict:
     raw = sum(pts)
     return {"raw": raw, "capped": min(raw, CAP_PER_CLUSTER), "unknown_codes": [x for x in codes if x not in ITEMS],
             "label": "ESTIMASI indikatif, bukan skor final (skor ditetapkan panitia)"}
+
+
+def guide(domain: str, inp: dict) -> dict:
+    """What the team can still fill or run to raise this seed's estimate. Same evidence and rules as derive(), so it never
+    promises an item the claims builder would not give. Each todo: {codes, points, how, go, likely}; go is
+    {"field": <Run page input id>} | {"run": 1} | {"chat": <prompt>}. 'likely' items count toward 'reachable'."""
+    A = gather(domain)
+    claims = derive(A, resolve(inp, A))
+    have = {c["item_code"] for c in claims} | set(inp.get("skip_codes") or [])
+    live, con, pay, cl, arc = A["liveness"], A["content"], A["payment"], A["cluster"], A["archive"]
+    todo, warn = [], []
+
+    def t(codes, how, go, likely=True):
+        codes = [x for x in codes if x not in have]
+        if codes:
+            todo.append({"codes": codes, "points": sum(POINTS[x] for x in codes), "how": how, "go": go, "likely": likely})
+
+    if not live:
+        warn.append("Not analysed yet: run the full pipeline on the Run page.")
+    elif not live.get("alive"):
+        warn.append(f"Site not live (HTTP {(live.get('get') or {}).get('status')}): a dead site is not a valid finding "
+                    "(handbook 13.12). Re-run recon when it answers.")
+    else:
+        judol = rule_judol(con) or A["classify"].get("category") == "judol"
+        shot = any(s.get("name") == "home" and "error" not in s for s in A["screenshots"].get("shots", []))
+        if not shot:
+            t(["EVID_BASIC"], "Home screenshot missing: re-run recon", {"run": 1})
+        elif not judol:
+            t(["EVID_BASIC"], "Judol evidence too weak on home: find the gambling / deposit page",
+              {"chat": "Buka halaman utama di browser, cari halaman judi atau deposit, lalu laporkan bukti judol yang terlihat."}, False)
+        if not (A["dns"].get("A") and any(a.get("asn") for a in arc.get("asn", []))):
+            t(["EVID_ACTIVE"], "IP / ASN missing: re-run recon", {"run": 1})
+        if "rule_category" not in con:
+            t(["EVID_KEYWORD"], "Analysed by the old harness: re-run recon so it follows the gambling links", {"run": 1})
+        if not A["whois"].get("registrar"):
+            t(["EVID_FINGERPRINT"], "Registrar missing: re-run recon (WHOIS)", {"run": 1}, False)
+        t(["LINK_ALT"], "Find a 'link alternatif' page listing 2+ mirror domains",
+          {"chat": "Jalankan penelusuran read-only untuk menemukan halaman link alternatif atau mirror di seed ini."}, False)
+        # cluster
+        if not cl.get("approved") and cl.get("candidates"):
+            n = len(cl["candidates"])
+            t(["KLASTER_SIG2"] + (["KLASTER_3"] if n >= 2 else []), f"Approve {n} cluster candidate(s) on the Run page",
+              {"run": 1}, any(w.startswith("vault:") or w in ("san", "altlinks") for v in cl["candidates"].values() for w in v))
+        elif not cl.get("validated"):
+            t(["KLASTER_SIG2"], "Add domains that share this site's favicon / GA / GTM (Extra cluster candidates)",
+              {"field": "candidates"}, False)
+        elif cl.get("size_with_seed", 0) < 3:
+            t(["KLASTER_3"], "One more validated domain makes a cluster of 3: add candidates", {"field": "candidates"}, False)
+        if not inp.get("ad_urls"):
+            t(["ADS_REDIRECT"], "Paste an ad link (FB / Google ad) that lands on this site", {"field": "ad_urls"}, False)
+        # payment
+        p = payments(A)
+        kinds = sum(bool(p[k]) for k in p)
+        if pay.get("login_wall"):
+            warn.append("Deposit page is behind a login: PAY_* items are out of scope (no account, no login).")
+        elif not kinds:
+            t(["PAY_BANK", "PAY_EWALLET", "PAY_QRIS", "PAY_VA"],
+              "No account numbers found: set the public deposit page path" + (f" ({pay.get('url')} gave HTTP {pay.get('status')})"
+                                                                              if pay.get("status") else ""),
+              {"field": "deposit_path"}, False)
+        else:
+            for kind, code in (("bank", "PAY_BANK"), ("ewallet", "PAY_EWALLET")):
+                if p[kind] and not any(x.get("owner") for x in p[kind]):
+                    t([code], f"{kind} number shown without the owner name (a/n): check the deposit page",
+                      {"chat": "Buka halaman deposit di browser dan catat nama pemilik (a/n) untuk setiap rekening/e-wallet."})
+            ex = pay.get("extras") or {}
+            if kinds >= 2 and not inp.get("payment_gateway"):  # PAY_MAP also needs a min deposit or hours on the page
+                ok = bool(ex.get("min_deposit") or ex.get("hours"))
+                t(["PAY_MAP"], "Fill the payment gateway, if the team identified it" +
+                  ("" if ok else " (the page must also show a minimum deposit or service hours)"), {"field": "payment_gateway"}, ok)
+        if not any(x.startswith("ACT_") for x in have):
+            t(["ACT_TICKET"], "File an abuse report (Draft abuse reports), then paste the ticket number",
+              {"field": "ticket_ref_ids"}, False)
+    if live and not A["classify"].get("ai_used"):
+        warn.append("DeepSeek not used yet: handbook §4.2 makes the submission incomplete. Re-run recon (classify).")
+    r = resolve(inp, A)
+    if r.get("found_at"):
+        age = (datetime.now(timezone.utc) - datetime.fromisoformat(r["found_at"])).total_seconds() / 3600
+        if age > 24:
+            warn.append(f"found_at is {age:.0f}h old; the handbook allows at most 24h before submit.")
+    todo.sort(key=lambda x: (not x["likely"], -x["points"]))
+    now = estimate(claims)
+    best = estimate(claims + [{"item_code": c} for x in todo if x["likely"] for c in x["codes"]])
+    return {"now": now["capped"], "raw": now["raw"], "reachable": best["capped"], "cap": CAP_PER_CLUSTER,
+            "claimed": [{"code": c["item_code"], "points": POINTS[c["item_code"]], "basis": c["basis"]} for c in claims],
+            "todo": todo, "warn": warn, "category": r.get("category_claim"), "label": now["label"]}
