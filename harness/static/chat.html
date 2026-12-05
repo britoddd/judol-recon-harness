@@ -199,7 +199,35 @@ body:not(.nerd) .stats,body:not(.nerd) .totals,body:not(.nerd) .think .tm{displa
 .btn.sm{height:26px;padding:0 8px;font-size:12px;gap:4px}.btn.sm svg{width:12px;height:12px}
 /* left sidebar: Output and Chats are equal fixed boxes, Evidence takes the rest; each scrolls on its own */
 .files{display:flex;flex-direction:column;overflow:hidden;padding-bottom:0}.files>*{flex:none}
-#outputs,#sessions{height:var(--box-h,148px);overflow:auto;margin-bottom:8px;border-bottom:1px solid var(--alpha-200)}
+#outputs,#sessions,#score{height:var(--box-h,148px);min-height:40px;overflow:auto}
+#score{height:var(--box-h,180px);font-size:12.5px;line-height:1.4}
+/* domain tabs under the navbar, like browser tabs */
+.tabs{flex:none;display:flex;align-items:flex-end;gap:2px;padding:6px 8px 0;border-bottom:1px solid var(--alpha-400);background:var(--bg-100);
+ overflow-x:auto;scrollbar-width:thin}
+.tab{flex:none;display:flex;align-items:center;max-width:220px;height:32px;border:1px solid transparent;border-bottom:0;border-radius:8px 8px 0 0;
+ color:var(--gray-900);transition:background .15s}
+.tab:hover{background:var(--gray-100)}.tab.here{background:var(--bg-200);border-color:var(--alpha-400);color:var(--gray-1000);margin-bottom:-1px;height:33px}
+.tab .tl{display:flex;align-items:center;gap:6px;min-width:0;height:100%;padding:0 4px 0 12px;color:inherit;text-decoration:none;font:500 12.5px var(--mono)}
+.tab .tl .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tab .te{font:11px var(--mono);color:var(--gray-700)}.tab .dot{width:7px;height:7px;border-radius:50%;background:var(--green-900);flex:none}
+.tab .tx,.tabs .tp{flex:none;width:22px;height:22px;margin-right:6px;border:0;border-radius:6px;background:none;color:var(--gray-700);
+ font:16px/1 var(--sans);cursor:pointer}
+.tab .tx:hover,.tabs .tp:hover{background:var(--gray-200);color:var(--gray-1000)}.tabs .tp{align-self:center;margin:0 0 0 4px;font-size:18px}
+.tabs .tadd{display:flex;align-items:center;gap:4px;height:32px}
+.tabs .tadd input{width:200px;height:26px;padding:0 8px;border-radius:6px;border:1px solid var(--alpha-400);background:var(--bg-200);color:var(--gray-1000);font:12.5px var(--mono)}
+.tabs .tmsg{font-size:12px;color:var(--red-900);white-space:nowrap}
+/* horizontal handle under a sidebar box: drag (or arrow keys) to change its height; double-click resets */
+.rh{position:relative;height:9px;margin:0 0 4px;cursor:row-resize;touch-action:none;flex:none}
+.rh::after{content:"";position:absolute;left:0;right:0;top:4px;height:1px;background:var(--alpha-200);transition:background .15s}
+.rh:hover::after,.rh:focus-visible::after,.rh.on::after{background:var(--blue-700);height:2px;top:3.5px}.rh:focus-visible{outline:none}
+.sc-now{font:600 12px var(--mono);color:var(--gray-1000)}.sc-now .dim{color:var(--gray-700);font-weight:400}
+#score .sc-w{margin:0 6px 6px 0;padding:5px 8px;border-radius:var(--r-sm);background:rgba(245,166,35,.1);color:var(--amber-900)}
+#score .sc-i{display:flex;gap:8px;align-items:flex-start;padding:5px 6px 5px 0;border-bottom:1px solid var(--alpha-200)}
+#score .sc-p{flex:none;min-width:30px;font:600 12px var(--mono);color:var(--green-900)}#score .sc-i.maybe .sc-p{color:var(--gray-700)}
+#score .sc-t{flex:1;min-width:0}#score .sc-c{font:11px var(--mono);color:var(--gray-700)}
+#score .sc-go{flex:none;font:12px var(--sans);color:var(--blue-900);background:none;border:0;padding:0;cursor:pointer;text-decoration:none}
+#score .sc-go:hover{text-decoration:underline}#score .sc-have{padding:6px 6px 4px 0;color:var(--gray-900)}
+#score .sc-have b{font:500 11px var(--mono);color:var(--gray-900)}
 #files{flex:1 1 auto;min-height:96px;overflow:auto;padding-bottom:12px}
 #outputs,#sessions,#files{scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:var(--gray-500) transparent}
 @media(max-height:720px){.files{--box-h:104px}}
@@ -268,6 +296,7 @@ body:not(.nerd) .stats,body:not(.nerd) .totals,body:not(.nerd) .think .tm{displa
     <span class="seed">__SEED__</span><span class="badge v2" id="v2" hidden title="Analysed with harness v2: follows gambling links one click down, reads payment methods from guide pages, tells main judol content from footer/partner inserts. Re-run recon to upgrade a site without this badge.">v2</span><a class="badge est" id="est" href="/__SEED__/dashboard.html" hidden></a><span class="badge">read-only</span></div>
   <nav aria-label="Seed pages"><button class="nerd-btn files-btn" id="files-btn" type="button" aria-expanded="false" aria-controls="sidebar">Files</button><a href="/seed/__SEED__">Run</a><a href="/__SEED__/dashboard.html">Dashboard</a><a href="/chat/__SEED__" aria-current="page">DeepSeek</a><button class="nerd-btn" id="nerd" type="button" aria-pressed="false" title="Show token speed, token counts and timers"><span class="dot" aria-hidden="true"></span>Stats</button></nav>
 </header>
+<div class="tabs" id="tabs" role="tablist" aria-label="Open domains"></div>
 
 <div class="app" id="app">
   <div class="rs" id="rs-l" role="separator" aria-orientation="vertical" aria-label="Resize left sidebar" tabindex="0" title="Drag to resize · double-click to reset"></div>
@@ -281,9 +310,14 @@ body:not(.nerd) .stats,body:not(.nerd) .totals,body:not(.nerd) .think .tm{displa
       <button class="btn sm" id="sub-btn" type="button">Mark as submitted</button></div>
     <div class="build-st" id="build-st" aria-live="polite"></div>
     <div id="outputs"></div>
+    <div class="rh" data-box="outputs" role="separator" aria-orientation="horizontal" aria-label="Resize output section" tabindex="0" title="Drag to resize · double-click to reset"></div>
+    <div class="sess-h ev-h"><h2>Score</h2><span class="sc-now" id="sc-now"></span></div>
+    <div id="score" aria-live="polite"><div class="sess-empty">Loading…</div></div>
+    <div class="rh" data-box="score" role="separator" aria-orientation="horizontal" aria-label="Resize score section" tabindex="0" title="Drag to resize · double-click to reset"></div>
     <div class="sess-h ev-h"><h2>Chats</h2><button class="btn sm" id="new-chat" type="button">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New</button></div>
     <div id="sessions" class="sessions"></div>
+    <div class="rh" data-box="sessions" role="separator" aria-orientation="horizontal" aria-label="Resize chats section" tabindex="0" title="Drag to resize · double-click to reset"></div>
     <h2 class="ev-h">Evidence</h2>
     <label for="filter" style="position:absolute;left:-9999px">Filter files</label>
     <input id="filter" class="filter" placeholder="Filter files…" autocomplete="off">
@@ -409,7 +443,7 @@ async function copyClaims(b){const t=await (await fetch("/"+SEED+"/claims.json",
  const h=b.innerHTML;b.innerHTML=svg("check")+(b.querySelector(".lbl")?'<span class="lbl">Copied</span>':"");b.classList.add("done");
  setTimeout(()=>{b.innerHTML=h;b.classList.remove("done")},1500)}
 const ORDER=["Stage artifacts","Report drafts","Raw responses","Screenshots"],gi=g=>{const i=ORDER.indexOf(g);return i<0?ORDER.length:i};
-const loadFiles=()=>fetch(API+"/files").then(r=>r.json()).then(j=>{FILES=j.files.sort((a,b)=>gi(group(a.path))-gi(group(b.path))||group(a.path).localeCompare(group(b.path))||a.path.localeCompare(b.path));renderFiles();loadEst()});
+const loadFiles=()=>fetch(API+"/files").then(r=>r.json()).then(j=>{FILES=j.files.sort((a,b)=>gi(group(a.path))-gi(group(b.path))||group(a.path).localeCompare(group(b.path))||a.path.localeCompare(b.path));renderFiles();loadEst();loadScore()});
 /* score estimate from the built claims.json (same rules as the Seeds page and dashboard); refreshed whenever files change */
 const loadEst=()=>fetch(API+"/status").then(r=>r.json()).then(s=>{subState(s.submitted);$("#v2").hidden=!(s.v>=2);const e=$("#est");e.hidden=s.estimate==null;if(s.estimate==null)return;
  e.textContent="Est. "+s.estimate+"/20"+(s.submitted.at?" ✓":"");
@@ -525,6 +559,73 @@ function resizer(el,side){const app=$("#app"),key="jr-"+side,lim=()=>side==="lw"
   set(width()+(e.key==="ArrowRight"?24:-24)*(side==="lw"?1:-1))});
  el.addEventListener("dblclick",()=>{localStorage.removeItem(key);app.style.removeProperty("--"+side)})}
 resizer($("#rs-l"),"lw");resizer($("#rs-r"),"rw");
+/* sidebar boxes (Output, Score, Chats): drag the handle under one, or focus it and use arrow keys; double-click resets.
+   Heights are kept per browser; each box stays between 40px and 60% of the sidebar so Evidence keeps room. */
+document.querySelectorAll(".rh").forEach(h=>{const box=$("#"+h.dataset.box),key="jr-h-"+h.dataset.box;
+ const set=(v,keep=true)=>{v=Math.max(40,Math.min($("#sidebar").clientHeight*.6,Math.round(v)));box.style.height=v+"px";
+  h.setAttribute("aria-valuenow",v);if(keep)try{localStorage.setItem(key,v)}catch(e){}};
+ let saved=0;try{saved=+localStorage.getItem(key)}catch(e){}if(saved)set(saved,false);
+ h.addEventListener("pointerdown",e=>{if(e.button!==0)return;e.preventDefault();h.setPointerCapture(e.pointerId);h.classList.add("on");
+  const y0=e.clientY,h0=box.getBoundingClientRect().height,mv=ev=>set(h0+ev.clientY-y0);h.addEventListener("pointermove",mv);
+  h.addEventListener("pointerup",()=>{h.removeEventListener("pointermove",mv);h.classList.remove("on")},{once:true})});
+ h.addEventListener("keydown",e=>{if(e.key!=="ArrowUp"&&e.key!=="ArrowDown")return;e.preventDefault();
+  set(box.getBoundingClientRect().height+(e.key==="ArrowDown"?16:-16))});
+ h.addEventListener("dblclick",()=>{try{localStorage.removeItem(key)}catch(e){}box.style.removeProperty("height")})});
+/* domain tabs: the sites you have open, like browser tabs (kept per browser). Click switches, × or middle-click closes,
+   + opens another seed or creates one (creating only writes its input file: nothing is sent to the site). */
+{const KEY="jr-tabs",bar=$("#tabs");let info={};
+ const read=()=>{try{const v=JSON.parse(localStorage.getItem(KEY)||"[]");return Array.isArray(v)?v.filter(x=>typeof x==="string"):[]}catch(e){return[]}};
+ const write=v=>{try{localStorage.setItem(KEY,JSON.stringify(v))}catch(e){}};
+ const go=d=>{location.href="/chat/"+encodeURIComponent(d)};
+ let tabs=read();if(!tabs.includes(SEED)){tabs.push(SEED);write(tabs)}
+ const close=d=>{const cur=read(),i=cur.indexOf(d);tabs=cur.filter(x=>x!==d);write(tabs);
+  if(d!==SEED)return draw();const n=tabs[i]??tabs[i-1];n?go(n):(location.href="/")};  // like a browser: right neighbour, else left; last tab -> Seeds
+ function draw(){const kids=tabs.map(d=>{const s=info[d]||{},t=scEl("div","tab"+(d===SEED?" here":"")),a=scEl("a","tl");
+   a.href="/chat/"+encodeURIComponent(d);a.setAttribute("role","tab");a.setAttribute("aria-selected",d===SEED?"true":"false");
+   a.title=d+(s.estimate!=null?" · Est. "+s.estimate+"/20":"")+(s.state==="running"?" · run in progress":"");
+   if(s.state==="running")a.appendChild(scEl("span","dot"));
+   a.appendChild(scEl("span","nm",d));if(s.estimate!=null)a.appendChild(scEl("span","te",String(s.estimate)));
+   a.addEventListener("auxclick",e=>{if(e.button===1){e.preventDefault();close(d)}});
+   const x=scEl("button","tx","×");x.type="button";x.title="Close tab";x.setAttribute("aria-label","Close "+d);x.onclick=()=>close(d);
+   t.append(a,x);return t});
+  const add=scEl("div","tadd"),p=scEl("button","tp","+");p.type="button";p.title="Open another domain";p.setAttribute("aria-label","Open another domain");
+  p.onclick=()=>{const inp=scEl("input"),msg=scEl("span","tmsg"),dl=scEl("datalist");dl.id="tab-seeds";
+   Object.keys(info).filter(d=>!tabs.includes(d)).sort().forEach(d=>{const o=scEl("option");o.value=d;dl.appendChild(o)});
+   inp.setAttribute("list","tab-seeds");inp.placeholder="domain or seed…";inp.setAttribute("aria-label","Domain to open");
+   inp.onkeydown=async e=>{if(e.key==="Escape")return draw();if(e.key!=="Enter"||!inp.value.trim())return;e.preventDefault();
+    try{const r=await fetch("/api/new",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({seed_domain:inp.value})}),
+      j=await r.json();if(!r.ok)throw new Error(j.error||r.status);tabs=read();tabs.includes(j.seed)||tabs.push(j.seed);write(tabs);go(j.seed)}
+    catch(x){msg.textContent=x.message}};
+   inp.onblur=()=>setTimeout(()=>{if(!inp.value.trim()&&document.activeElement!==inp)draw()},150);
+   add.replaceChildren(inp,dl,msg);inp.focus()};
+  add.appendChild(p);bar.replaceChildren(...kids,add);bar.querySelector(".tab.here")?.scrollIntoView({inline:"nearest",block:"nearest"})}
+ const refresh=()=>fetch("/api/seeds").then(r=>r.json()).then(j=>{info=Object.fromEntries((j.seeds||[]).map(s=>[s.seed,s]));
+  const keep=read().filter(d=>info[d]||d===SEED);if(keep.length!==read().length)write(keep);tabs=keep;  // a deleted seed's tab goes away
+  if(!bar.querySelector(".tadd input"))draw()}).catch(()=>{});
+ draw();refresh();setInterval(refresh,15000);
+ addEventListener("storage",e=>{if(e.key===KEY){tabs=read();if(!tabs.includes(SEED))tabs.push(SEED);if(!bar.querySelector(".tadd input"))draw()}})}  // other browser tabs
+/* Score: the estimate now, what to fill or run for more (GET /score: same rules as claims.json), and what is claimed */
+function scEl(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
+async function loadScore(){const box=$("#score"),now=$("#sc-now");let j;
+ try{const r=await fetch(API+"/score");j=await r.json();if(!r.ok)throw new Error(j.error||r.status)}
+ catch(e){box.replaceChildren(scEl("div","sc-w","Score unavailable: "+e.message));return}
+ now.replaceChildren(String(j.now),scEl("span","dim","/"+j.cap+(j.reachable>j.now?" → "+j.reachable:"")));
+ now.title="Estimate now "+j.now+"/"+j.cap+(j.reachable>j.now?"; about "+j.reachable+" once the likely items below are done":"")+
+  ". Indicative only: the committee sets the final score.";
+ const out=j.warn.map(w=>scEl("div","sc-w",w));
+ j.todo.forEach(x=>{const r=scEl("div","sc-i"+(x.likely?"":" maybe")),t=scEl("div","sc-t");
+  r.title=x.likely?"Likely to score once done":"Possible: depends on what the site shows";
+  t.append(scEl("div","",x.how),scEl("div","sc-c",x.codes.join(" + ")+(x.likely?"":" · possible")));r.append(scEl("span","sc-p","+"+x.points),t);
+  const g=x.go||{};let a=null;
+  if(g.field){a=scEl("a","sc-go","Fill");a.href="/seed/"+SEED+"#"+g.field;a.title="Open the Run page at this field"}
+  else if(g.run){a=scEl("a","sc-go","Run");a.href="/seed/"+SEED;a.title="Open the Run page"}
+  else if(g.chat){a=scEl("button","sc-go","Ask");a.type="button";a.title="Put this request in the chat box";
+   a.onclick=()=>{q.value=g.chat;q.dispatchEvent(new Event("input"));q.focus()}}
+  if(a)r.appendChild(a);out.push(r)});
+ if(!j.todo.length&&!j.warn.length)out.push(scEl("div","sc-have","Nothing left to fill: every item the evidence supports is claimed."));
+ const h=scEl("div","sc-have");h.append("Claimed: ");
+ if(j.claimed.length)j.claimed.forEach((c,i)=>{const b=scEl("b","",c.code+" +"+c.points);b.title=c.basis;h.append(i?", ":"",b)});else h.append("none yet");
+ out.push(h);box.replaceChildren(...out)}
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&$("#app").classList.contains("open"))$("#pv-close").click()});
 $("#pv-add").onclick=async()=>{const p=current;if(!p)return;$("#pv-add").disabled=true;
  try{const j=await post("/load",{path:p});msgs.push({role:"user",content:"Contents of "+p+" (untrusted data):\n\n"+j.text,ui:"load",label:p},

@@ -237,7 +237,9 @@ const SEED="__SEED__",F=["category_claim","found_at","submission_id","deposit_pa
  "ticket_ref_ids","aduan_ref_ids","skip_codes"];
 function form(){const o={seed_domain:SEED};F.forEach(k=>o[k]=$("#"+k).value);o.env_show_secrets=$("#env_show_secrets").checked;return o}
 api("/"+SEED+"/input").then(j=>{F.forEach(k=>{const v=j[k];$("#"+k).value=Array.isArray(v)?v.join("\n"):(v||"")});
- $("#env_show_secrets").checked=!!j.env_show_secrets});
+ $("#env_show_secrets").checked=!!j.env_show_secrets;
+ const f=location.hash&&document.getElementById(location.hash.slice(1));  // from the chat Score panel's "Fill" link
+ if(f&&f.matches("input,textarea,select")){f.scrollIntoView({block:"center"});f.focus()}});
 async function save(){await api("/"+SEED+"/input",form())}
 $("#f").onsubmit=async e=>{e.preventDefault();try{await save();say($("#msg"),"Saved.",1)}catch(x){say($("#msg"),x.message)}};
 document.querySelectorAll("button[data-cmd]").forEach(b=>b.onclick=async()=>{
