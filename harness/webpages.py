@@ -9,11 +9,13 @@ CSS = theme.CSS + r"""
  transition:background .15s,color .15s}.acts a:hover{color:var(--gray-1000);background:var(--gray-100)}
 .cmd{color:var(--gray-700);font:12px var(--mono)}.lr{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
 .kv>p{grid-column:1/-1}
+button.subd{color:var(--green);border-color:rgba(98,192,115,.35);background:rgba(98,192,115,.08)}
+.acts button{height:auto;padding:3px 10px;font-size:13px;font-weight:400}@media(max-width:640px){.acts button{padding:6px 12px}}
 .seedhead{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;padding:20px 20px 0}.seedhead h2{margin:0}
 #rb_st{padding:6px 20px 0}
 td.est{font:500 14px var(--mono);white-space:nowrap}td.est .dim{color:var(--gray-700)}#team_est{padding-top:4px;color:var(--gray-900)}
 @media(max-width:640px){#rows td.est::before{content:"Est. ";font:12px var(--sans);color:var(--gray-700)}}
-#sf_n:empty{display:none}
+#sf_n:empty,#sub_msg:empty{display:none}
 .btns a.dl{display:inline-flex;align-items:center;height:36px;padding:0 14px;border-radius:var(--r-sm);font:500 14px var(--sans);
  text-decoration:none;border:1px solid var(--alpha-400);background:var(--bg-100);transition:background .15s}.btns a.dl:hover{background:var(--gray-100)}
 @media(max-width:640px){table:has(#rows) thead{display:none}#rows tr{display:grid;gap:8px;padding:12px 0;border-bottom:1px solid var(--alpha-400)}
@@ -50,6 +52,12 @@ async function api(path,body){const o=body===undefined?{}:{method:"POST",headers
  const r=await fetch("/api"+path,o);let j={};try{j=await r.json()}catch(e){}if(!r.ok)throw new Error(j.error||("HTTP "+r.status));return j}
 function say(el,text,ok){el.textContent=text;el.className="msg "+(ok?"ok":"err")}
 function el(tag,cls,text){const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x}
+/* "submitted" flag: marks a seed as sent to the committee; Rebuild all and auto-run then leave its files alone */
+function subBtn(seed,sub,after){const on=!!(sub&&sub.at),b=el("button",on?"subd":"",on?"✓ Submitted":"Mark as submitted");b.type="button";
+ b.title=on?"Marked submitted "+new Date(sub.at).toLocaleString()+(sub.by?" by "+sub.by:"")+". Click to unmark.":
+  "Flag this site as submitted to the committee. Rebuild all and auto-run then leave its files alone.";
+ b.onclick=async()=>{if(on&&!confirm("Unmark "+seed+" as submitted?"))return;b.disabled=true;
+  try{const j=await api("/"+seed+"/submitted",{submitted:!on});after(j.submitted)}catch(x){alert(x.message)}b.disabled=false};return b}
 /* approval queue: every change shows old -> new before anything is written to the team sheet */
 function renderPending(box,items,after){box.replaceChildren();if(!items.length){box.appendChild(el("p","empty","Nothing waiting for approval."));return}
  const ul=el("ul","diff");items.forEach(it=>{const li=el("li"),h=el("div","dh");h.append(el("b","",it.domain),
@@ -90,9 +98,9 @@ DeepSeek summary chat per domain. Cluster candidates still wait for your approva
 <p class=help id=rb_st aria-live=polite></p><p class=help id=team_est></p>
 <div class=sheet-tools style="padding:0 20px;margin-bottom:0"><input type=text id=sf_q placeholder="Filter domains" aria-label="Filter seeds by domain">
 <select id=sf_st aria-label="Show seeds"><option value="">All seeds</option><option value=built>Built (has claims.json)</option>
-<option value=unbuilt>Not built yet</option><option value=running>Running</option><option value=failed>Failed or interrupted</option></select>
+<option value=unbuilt>Not built yet</option><option value=running>Running</option><option value=failed>Failed or interrupted</option><option value=sub>Submitted</option><option value=nosub>Not submitted yet</option></select>
 <select id=sf_sort aria-label="Sort seeds"><option value=name>Sort: domain</option><option value=est>Sort: estimate, high first</option>
-<option value=recent>Sort: last run, newest</option></select></div><p class=help id=sf_n style="padding:6px 20px 0"></p>
+<option value=recent>Sort: last run, newest</option></select></div><p class=help id=sf_n style="padding:6px 20px 0"></p><p class=help id=sub_msg aria-live=polite style="padding:6px 20px 0"></p>
 <p class=help id=empty hidden style="padding-bottom:20px">No seeds yet. Create one above.</p>
 <div style="margin-top:14px;border-top:1px solid var(--alpha-400)"><table><thead><tr><th>Seed</th><th>Est.</th><th>Last run</th><th></th></tr></thead>
 <tbody id=rows></tbody></table></div></section>
@@ -144,10 +152,11 @@ async function loadSeeds(){const j=await api("/seeds");SEEDS=j.seeds;$("#empty")
 /* indicative team total, handbook §6.1: cap 20 per cluster, best 4 clusters in full, 5th onward x0.5 (each seed taken as its own cluster) */
 function teamEstimate(){const v=SEEDS.map(s=>s.estimate).filter(x=>x!=null).sort((a,b)=>b-a),el2=$("#team_est");
  if(!v.length){el2.textContent="";return}const t=v.slice(0,4).reduce((a,b)=>a+b,0)+v.slice(4).reduce((a,b)=>a+b,0)*0.5;
- el2.textContent="Team estimate: "+t+" from "+v.length+" built seed(s): best 4 count in full, the rest x0.5, each seed taken as its own cluster. Indicative only; the committee sets the score."}
+ el2.textContent="Team estimate: "+t+" from "+v.length+" built seed(s): best 4 count in full, the rest x0.5, each seed taken as its own cluster. Indicative only; the committee sets the score."+
+  ((n=>n?" Submitted: "+n+" of "+SEEDS.length+" seed(s).":"")(SEEDS.filter(s=>s.submitted.at).length))}
 ["#sf_q","#sf_st","#sf_sort"].forEach(s=>$(s).addEventListener("input",renderSeeds));
 function renderSeeds(){const q=$("#sf_q").value.trim().toLowerCase(),f=$("#sf_st").value,o=$("#sf_sort").value,tb=$("#rows");tb.replaceChildren();
- const keep=s=>s.seed.includes(q)&&(!f||(f=="built"?s.estimate!=null:f=="unbuilt"?s.estimate==null:f=="running"?s.state=="running":["failed","interrupted"].includes(s.state)));
+ const keep=s=>s.seed.includes(q)&&(!f||(f=="built"?s.estimate!=null:f=="unbuilt"?s.estimate==null:f=="running"?s.state=="running":f=="sub"?!!s.submitted.at:f=="nosub"?!s.submitted.at:["failed","interrupted"].includes(s.state)));
  const list=SEEDS.filter(keep).sort(o=="est"?(a,b)=>(b.estimate??-1)-(a.estimate??-1)||a.seed.localeCompare(b.seed):
   o=="recent"?(a,b)=>String(b.finished||b.started||"").localeCompare(String(a.finished||a.started||"")):(a,b)=>a.seed.localeCompare(b.seed));
  $("#sf_n").textContent=list.length==SEEDS.length?"":"Showing "+list.length+" of "+SEEDS.length+".";
@@ -162,6 +171,7 @@ function renderSeeds(){const q=$("#sf_q").value.trim().toLowerCase(),f=$("#sf_st
   const l=document.createElement("td"),w=document.createElement("div");w.className="acts";l.appendChild(w);
   [["Edit & run","/seed/"],["Dashboard","/"+s.seed+"/dashboard.html"],["Ask DeepSeek","/chat/"]].forEach(([t,u],i)=>{
    const x=document.createElement("a");x.textContent=t;x.href=i==1?u:u+s.seed;if(i==1&&!s.dashboard)return;w.appendChild(x)});
+  w.appendChild(subBtn(s.seed,s.submitted,j=>{$("#sub_msg").textContent=s.seed+(j.at?" marked submitted":" unmarked")+" · "+j.sheet+".";loadSeeds();loadSheet()}));
   tr.append(a,e,b0,l);tb.appendChild(tr)})}
 loadSeeds();setInterval(loadSeeds,10000);
 /* Rebuild all: claims.json + dossier.pdf + dashboard for every built seed, from saved evidence, with the current rules */
@@ -171,7 +181,7 @@ async function loadRebuild(){let j;try{j=await api("/rebuild")}catch(x){return}c
  st.textContent=j.running?"Rebuilding "+Math.min(n+1,j.total)+" of "+j.total+": "+(j.current||"")+". Each takes a few seconds; no site is contacted.":
   j.finished?"Last rebuild "+when(j.finished)+": "+j.done.length+" rebuilt"+(j.failed.length?" · failed: "+j.failed.join(", "):"")+
    (j.skipped.length?" · skipped (another run was busy): "+j.skipped.join(", "):"")+".":
-  "Rebuilds claims.json, dossier.pdf and the dashboard of the "+j.built+" built seed(s) from saved evidence with the current rules. No site is contacted.";
+  "Rebuilds claims.json, dossier.pdf and the dashboard of the "+j.built+" built seed(s) from saved evidence with the current rules. Submitted seeds are skipped. No site is contacted.";
  if(j.running){loadSeeds();setTimeout(loadRebuild,1500)}}
 $("#rb").onclick=async()=>{if(!confirm("Rebuild claims.json, dossier.pdf and the dashboard of every built seed?\n\nManual edits made directly in a claims.json file are replaced. Dossier edits (summary, notes, dropped claims) are kept."))return;
  try{await api("/rebuild",{})}catch(x){$("#rb_st").textContent=x.message;return}loadRebuild()};
@@ -181,7 +191,7 @@ loadRebuild();
 SEED = r"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Run · __SEED__</title><style>__CSS__</style><body>__TOP__<main class=wrap>
 <div class=head><div><div class=k>Edit &amp; run</div><h1 class=mono>__SEED__</h1>
-<p class=sub>Fields left empty are filled automatically from the evidence. Every Run button saves the form first.</p></div></div>
+<p class=sub>Fields left empty are filled automatically from the evidence. Every Run button saves the form first.</p></div><div><div class=btns id=subbox></div><div class=msg id=sub_msg style="margin-top:6px;max-width:320px"></div></div></div>
 <div class="grid g-run">
 <form class=card id=f><h2>Input for this seed</h2>
 <fieldset><legend>Claim</legend>
@@ -227,7 +237,9 @@ async function save(){await api("/"+SEED+"/input",form())}
 $("#f").onsubmit=async e=>{e.preventDefault();try{await save();say($("#msg"),"Saved.",1)}catch(x){say($("#msg"),x.message)}};
 document.querySelectorAll("button[data-cmd]").forEach(b=>b.onclick=async()=>{
  try{await save();await api("/"+SEED+"/run",{cmd:b.dataset.cmd});say($("#msg"),"Started: "+b.textContent,1);poll()}catch(x){say($("#msg"),x.message)}});
-let timer;async function poll(){clearTimeout(timer);let s;try{s=await api("/"+SEED+"/status")}catch(e){timer=setTimeout(poll,5000);return}
+let timer,subKey=null;async function poll(){clearTimeout(timer);let s;try{s=await api("/"+SEED+"/status")}catch(e){timer=setTimeout(poll,5000);return}
+ const sk=JSON.stringify(s.submitted);if(sk!==subKey){subKey=sk;$("#subbox").replaceChildren(subBtn(SEED,s.submitted,j=>{
+  $("#sub_msg").textContent=(j.at?"Marked submitted":"Unmarked")+" · "+j.sheet+".";poll();loadSheet()}))}
  const L=$("#log"),atEnd=L.scrollTop+L.clientHeight>=L.scrollHeight-20;L.textContent=s.log||"No run yet.";if(atEnd)L.scrollTop=L.scrollHeight;
  $("#state").replaceChildren(pill(s.state));document.querySelectorAll("button[data-cmd]").forEach(b=>b.disabled=s.state=="running"||(b.id=="approve"&&!s.candidates.length));
  const c=$("#cands");c.replaceChildren();s.candidates.forEach(x=>{const li=document.createElement("li");li.textContent=x.domain+" ";

@@ -208,6 +208,12 @@ URL and the secret with the team privately. Details are at the top of `tools/Cod
 **Everyone:** set `SHEET_URL`, `SHEET_TOKEN`, `TEAM_MEMBER` in `secrets.env`, restart `make serve`.
 On the home page, filter **To check, nobody on it** to pick a domain, **Open run**, then **Claim** on the Run page.
 
+**Submitted:** after you send a site to the committee, click **Mark as submitted** (Seeds list, Run page, or the
+DeepSeek page's Output panel). The flag is kept in `output/<seed>/submitted.json` and shows on the dashboard; Rebuild
+all and auto-run then leave that seed's files alone. It also queues **Submitted at (WIB)** for the sheet, which you
+approve like any other change. That column needs the current `tools/Code.gs`: the team lead deploys a new version once,
+and the script adds the column header itself on the first write.
+
 ---
 
 ## 6. Updating

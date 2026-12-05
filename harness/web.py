@@ -2,6 +2,7 @@
 Binds inside the container; the Makefile publishes it on the VM's 127.0.0.1 only (reach it through an SSH tunnel).
 It never contacts a target: the model sees only local evidence files, same as `make ask`."""
 import hashlib
+from datetime import datetime, timedelta, timezone
 import json
 import mimetypes
 import re
@@ -185,6 +186,41 @@ def start_run(seed: str, body: dict, trigger: str = "manual") -> str | None:
     return None
 
 
+def submitted(seed: str) -> dict:
+    """{"at", "by"} once the team marked this seed as submitted to the committee, else {}."""
+    return vault.load(seed, "submitted", {}) or {}
+
+
+def set_submitted(seed: str, on: bool) -> dict:
+    """Flag/unflag a seed as submitted (local only). A submitted seed is skipped by Rebuild all and by auto-run, so the
+    files that were sent stay as they were. The dashboard is rebuilt (artifacts only, no request) to show the flag."""
+    if on:
+        vault.save(seed, "submitted", {"at": utcnow(), "by": sheet.ME})
+    else:
+        (vault.OUT / seed / "submitted.json").unlink(missing_ok=True)
+    note = sheet_submitted(seed, submitted(seed).get("at"))
+    if (vault.OUT / seed / "dashboard.html").exists():
+        try:
+            from . import dashboard
+            dashboard.build(seed, inputs.load(None, seed))
+        except Exception:  # the flag is saved either way; the dashboard catches up on its next build
+            pass
+    return {**submitted(seed), "sheet": note}
+
+
+def sheet_submitted(seed: str, at: str | None) -> str:
+    """Queue "Submitted at (WIB)" (set, or cleared on unmark) for human approval. The sheet is never written here."""
+    if not sheet.enabled():
+        return "team sheet not connected"
+    wib = datetime.fromisoformat(at).astimezone(timezone(timedelta(hours=7))).strftime("%Y-%m-%d %H:%M") if at else ""
+    try:
+        item = sheet.propose(seed, {"Submitted at (WIB)": wib}, f"{sheet.ME} (submitted flag)",
+                             "Marked as submitted in the harness" if at else "Unmarked as submitted in the harness")
+    except Exception as e:  # sheet down: the local flag still counts
+        return f"team sheet not updated: {str(e)[:160]}"
+    return "sheet change queued for approval on the Seeds page" if item else "sheet already up to date"
+
+
 def seed_score(seed: str) -> dict:
     """Indicative estimate from the built claims.json (same rules as the dashboard: C.estimate). Never the final score."""
     try:
@@ -201,7 +237,7 @@ REBUILD: dict = {"running": False, "total": 0, "done": [], "failed": [], "skippe
 
 
 def rebuild_targets() -> list[str]:
-    return [s for s in seeds() if (vault.OUT / s / "claims.json").exists()]
+    return [s for s in seeds() if (vault.OUT / s / "claims.json").exists() and not submitted(s)]
 
 
 def rebuild_all() -> str | None:
@@ -269,7 +305,8 @@ def status(seed: str) -> dict:
     cands = [] if cl.get("approved") else [{"domain": d, "via": v} for d, v in (cl.get("candidates") or {}).items()]
     outs = [f for f in ("dashboard.html", "claims.json", "dossier.pdf", "requests.log") if (base / f).exists()]
     outs += [f"reports/{p.name}" for p in sorted((base / "reports").glob("*.txt"))] if (base / "reports").is_dir() else []
-    return {**state(seed), "log": "\n".join(log.splitlines()[-400:]), "candidates": cands, "outputs": outs, **seed_score(seed)}
+    return {**state(seed), "log": "\n".join(log.splitlines()[-400:]), "candidates": cands, "outputs": outs, **seed_score(seed),
+            "submitted": submitted(seed)}
 
 
 def sheet_state(seed=None) -> dict:
@@ -339,7 +376,7 @@ class H(BaseHTTPRequestHandler):
                 return self._json(200, {**REBUILD, "built": len(rebuild_targets())})
             if parts[1:] == ["seeds"]:
                 return self._json(200, {"seeds": [{"seed": x, **state(x), "dashboard": (vault.OUT / x / "dashboard.html").exists(),
-                                                   **seed_score(x)} for x in seeds()]})
+                                                   **seed_score(x), "submitted": submitted(x)} for x in seeds()]})
             if len(parts) == 3 and (s := self._seed(parts[1])):
                 if parts[2] == "sessions":
                     return self._json(200, {"sessions": sessions(s)})
@@ -414,6 +451,8 @@ class H(BaseHTTPRequestHandler):
             return self._json(400, {"error": "; ".join(err)}) if err else self._json(200, {"ok": True})
         if parts[2] == "sheet":
             return self._json(*sheet_op(s, body))
+        if parts[2] == "submitted":
+            return self._json(200, {"submitted": set_submitted(s, bool(body.get("submitted")))})
         if parts[2] == "run":
             err = start_run(s, body)
             return self._json(409, {"error": err}) if err else self._json(200, {"ok": True})
