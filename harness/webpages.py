@@ -7,7 +7,10 @@ CSS = theme.CSS + r"""
 .seedrow td:first-child{font:500 14px var(--mono)}.acts{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
 .acts a{text-decoration:none;font-size:13px;color:var(--gray-900);border:1px solid var(--alpha-400);border-radius:var(--r-sm);padding:3px 10px;
  transition:background .15s,color .15s}.acts a:hover{color:var(--gray-1000);background:var(--gray-100)}
-.cmd{color:var(--gray-700);font:12px var(--mono);margin-left:8px}
+.cmd{color:var(--gray-700);font:12px var(--mono)}.lr{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.kv>p{grid-column:1/-1}
+@media(max-width:640px){table:has(#rows) thead{display:none}#rows tr{display:grid;gap:8px;padding:12px 0;border-bottom:1px solid var(--alpha-400)}
+ #rows tr:last-child{border-bottom:0}#rows td{border:0;padding:0 16px}.acts{justify-content:flex-start}.acts a{padding:6px 12px}}
 .cands{list-style:none;padding:0;margin:10px 0 0;border:1px solid var(--alpha-400);border-radius:var(--r-md)}
 .cands:empty{display:none}.cands li{padding:8px 12px;font:13px var(--mono);border-bottom:1px solid var(--alpha-400)}
 .cands li:last-child{border-bottom:0}.cands li span{color:var(--gray-700);font:12px var(--sans);margin-left:6px}
@@ -30,8 +33,8 @@ CSS = theme.CSS + r"""
 .sw::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:var(--gray-1000);transition:transform .15s var(--ease)}
 .autosw input:checked+.sw{background:var(--blue-700)}.autosw input:checked+.sw::after{transform:translateX(12px)}
 .autosw input:focus-visible+.sw{outline:2px solid var(--blue-900);outline-offset:2px}.autosw input:disabled+.sw{opacity:.4}
-.trig{font:500 11.5px var(--sans);margin-left:8px;padding:1px 7px;border-radius:999px;border:1px solid var(--alpha-400);color:var(--gray-900)}
-.trig.auto{color:var(--blue-900);border-color:var(--blue-700)}.when{color:var(--gray-700);font-size:12px;margin-left:8px}
+.trig{font:500 11.5px var(--sans);padding:1px 7px;border-radius:999px;border:1px solid var(--alpha-400);color:var(--gray-900)}
+.trig.auto{color:var(--blue-900);border-color:var(--blue-700)}.when{color:var(--gray-700);font-size:12px}
 """
 
 JS_COMMON = r"""
@@ -124,7 +127,7 @@ const TRIG={auto:"auto-run",manual:"manual",chat:"chat"};
 function when(s){if(!s)return"";const d=new Date(s);return isNaN(d)?"":d.toLocaleString([], {month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"})}
 async function loadSeeds(){const j=await api("/seeds");const tb=$("#rows");tb.replaceChildren();$("#empty").hidden=j.seeds.length>0;
  j.seeds.forEach(s=>{const tr=document.createElement("tr");tr.className="seedrow";const a=document.createElement("td");a.className="mono";a.textContent=s.seed;
-  const b=document.createElement("td");b.appendChild(pill(s.state));
+  const b0=document.createElement("td"),b=el("div","lr");b0.appendChild(b);b.appendChild(pill(s.state));
   if(s.trigger){const t=el("span","trig "+(s.trigger=="auto"?"auto":""),TRIG[s.trigger]||s.trigger);
    t.title=s.trigger=="auto"?"Started by Auto-run on the Seeds page":s.trigger=="chat"?"Started from the DeepSeek chat":"Started by a person on the Run page";b.appendChild(t)}
   if(s.cmd){const c=document.createElement("span");c.className="cmd";c.textContent=s.cmd;b.appendChild(c)}
@@ -132,7 +135,7 @@ async function loadSeeds(){const j=await api("/seeds");const tb=$("#rows");tb.re
   const l=document.createElement("td"),w=document.createElement("div");w.className="acts";l.appendChild(w);
   [["Edit & run","/seed/"],["Dashboard","/"+s.seed+"/dashboard.html"],["Ask DeepSeek","/chat/"]].forEach(([t,u],i)=>{
    const x=document.createElement("a");x.textContent=t;x.href=i==1?u:u+s.seed;if(i==1&&!s.dashboard)return;w.appendChild(x)});
-  tr.append(a,b,l);tb.appendChild(tr)})}
+  tr.append(a,b0,l);tb.appendChild(tr)})}
 loadSeeds();setInterval(loadSeeds,10000);
 </script></body></html>"""
 

@@ -14,7 +14,7 @@ CSS = theme.CSS + """
  border-radius:4px;padding:0 4px;margin-left:2px}
 .kpis{grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin-bottom:16px}
 .two{grid-template-columns:minmax(0,3fr) minmax(0,2fr);margin-bottom:16px;align-items:start}
-.three{grid-template-columns:repeat(auto-fit,minmax(320px,1fr));margin-bottom:16px;align-items:start}
+.three{grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));margin-bottom:16px;align-items:start}
 @media(max-width:900px){.two{grid-template-columns:1fr}}
 .card{overflow-x:auto}.card>h2{margin-bottom:14px}
 .kpi h2{font:500 13px var(--sans);color:var(--gray-900);margin:0}.kpi .v{font:600 32px/1.1 var(--sans);letter-spacing:-.04em;margin:10px 0 4px;
@@ -24,7 +24,7 @@ CSS = theme.CSS + """
 .alerts li{display:flex;gap:12px;align-items:flex-start;padding:12px 16px;border-bottom:1px solid var(--alpha-400);font-size:14px}
 .alerts li:last-child{border-bottom:0}.alerts .pill{flex:none;min-width:58px;justify-content:center}
 .cls{font:500 11px var(--mono);padding:1px 6px;border-radius:4px;border:1px solid}.AUTO{color:var(--blue)}.SEMI{color:var(--teal)}.JURI{color:var(--pink)}
-.shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+.shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr));gap:12px}
 figure{margin:0;border:1px solid var(--alpha-400);border-radius:var(--r-md);overflow:hidden;background:var(--bg-200);transition:border-color .15s}
 figure:hover{border-color:var(--gray-500)}figure img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;object-position:top;transition:transform .3s}
 figure:hover img{transform:scale(1.02)}figure a{display:block;overflow:hidden}
@@ -35,8 +35,14 @@ summary:hover{background:var(--alpha-200)}summary::-webkit-details-marker{displa
 summary:before{content:"";width:6px;height:6px;border-right:1.5px solid var(--gray-900);border-bottom:1.5px solid var(--gray-900);
  transform:rotate(-45deg);transition:transform .2s;margin-right:4px}details[open] summary:before{transform:rotate(45deg)}
 details>div{border-top:1px solid var(--alpha-400);max-height:520px;overflow:auto}details>div>ul{padding:16px 20px 16px 36px}
-ul.files{columns:3 260px;margin:0;font:12.5px/1.8 var(--mono)}
+ul.files{columns:3 240px;overflow-wrap:anywhere;margin:0;font:12.5px/1.8 var(--mono)}
 footer{color:var(--gray-700);font:12px var(--mono);margin-top:32px;padding-top:20px;border-top:1px solid var(--alpha-400)}
+/* phones: table rows stack; short cells (code, badges, numbers) share a line, long text takes the full width below */
+.cls{white-space:nowrap}
+@media(max-width:640px){:is(.card,details) table,:is(.card,details) tbody{display:block}:is(.card,details) tr:has(th){display:none}
+ :is(.card,details) tr{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:10px 0;border-bottom:1px solid var(--alpha-400)}
+ details tr{padding:10px 16px}:is(.card,details) tr:last-child{border-bottom:0}:is(.card,details) td{border:0;padding:0}
+ :is(.card,details) td:is(.wrapc,.dim,:not([class]):not(:has(.pill,.cls,.dim))):not(:first-child){flex-basis:100%;order:1}}
 """
 
 ICON = {  # inline SVG (Lucide-style), aria-hidden: the text label carries the meaning

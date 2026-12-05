@@ -35,7 +35,7 @@ h1{margin:0;font:600 32px/1.2 var(--sans);letter-spacing:-.04em;word-break:break
 h2{margin:0 0 4px;font:600 16px/1.4 var(--sans);letter-spacing:-.01em}
 .card>h2+.help,.card>h2+.empty{margin-bottom:14px}
 .k{font:500 12px var(--mono);color:var(--gray-700);text-transform:uppercase;letter-spacing:.04em}
-.grid{display:grid;gap:16px}.g2{grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}
+.grid{display:grid;gap:16px}.g2{grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr))}
 .g-run{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}.g-run .side{position:sticky;top:76px}
 @media(max-width:900px){.g-run{grid-template-columns:1fr}.g-run .side{position:static}}
 .card{background:var(--bg-100);border:1px solid var(--alpha-400);border-radius:var(--r-lg);padding:20px;min-width:0}
@@ -68,7 +68,7 @@ button:disabled{opacity:.4;cursor:not-allowed;transform:none}
 /* data */
 table{width:100%;border-collapse:collapse;font-size:14px}
 th{text-align:left;font:500 12px var(--sans);color:var(--gray-900);padding:8px 12px;background:var(--bg-200);border-bottom:1px solid var(--alpha-400)}
-td{padding:10px 12px;border-bottom:1px solid var(--alpha-400);vertical-align:top}tr:last-child td{border-bottom:0}
+td{padding:10px 12px;border-bottom:1px solid var(--alpha-400);vertical-align:top;overflow-wrap:anywhere}tr:last-child td{border-bottom:0}
 tbody tr{transition:background .15s}tbody tr:has(td):hover{background:var(--alpha-200)}
 .tbl{border:1px solid var(--alpha-400);border-radius:var(--r-md);overflow:auto}
 .mono,.code{font-family:var(--mono);font-size:13px}.code{white-space:nowrap}.num{font-family:var(--mono);text-align:right;white-space:nowrap;
@@ -112,6 +112,7 @@ CSS += r"""
 .card>h2+fieldset{margin-top:16px}
 fieldset+fieldset{margin-top:28px;padding-top:22px;border-top:1px solid var(--alpha-400)}
 legend{float:left;width:100%;margin:0 0 10px}legend+*{clear:both}
-@media(max-width:640px){.crumb>a:nth-child(2),.crumb .sl,.crumb .seed,.top .badge{display:none}.top{padding:0 12px}
+@media(max-width:640px){.crumb:has(.seed)>a:nth-child(2),.crumb .sl,.crumb .seed,.top .badge{display:none}
+ th,td{padding:8px 10px}.top{padding:0 12px}
  .top nav{overflow-x:auto}.wrap{padding:28px 16px 48px}h1{font-size:26px}h1.mono{font-size:22px}}
 """
