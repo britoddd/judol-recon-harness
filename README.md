@@ -88,7 +88,7 @@ nano secrets.env        # or: code secrets.env
 | `NETRA_API_KEY` | **yes** | The team's Netra key. |
 | `URLSCAN_API_KEY` | no | urlscan.io key; without it urlscan lookups are skipped. |
 | `NETRA_RPM` | no | DeepSeek calls per minute for the whole machine. Default `10` (Netra allows 30). |
-| `NETRA_BASE_URL` | no | Netra API address. Empty = `https://api.netra.sh/v1`. Set it if your key belongs to another endpoint. |
+| `NETRA_BASE_URL` | no | Netra API address. Empty = `https://api.netraruntime.com/v1` (the committee's claims example; the handbook's `api.netra.sh` also works). Set it if your key belongs to another endpoint. |
 | `HARNESS_UA` | no | Empty = the harness identifies itself. `browser` = a normal Chrome User-Agent, only for sites that block research clients (see [Troubleshooting](#7-troubleshooting)). |
 | `SHEET_URL` | no | The team sheet web app URL (ends in `/exec`). From the team lead. |
 | `SHEET_TOKEN` | no | The team sheet secret. From the team lead. |

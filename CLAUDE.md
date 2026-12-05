@@ -142,7 +142,8 @@ Normalize the seed domain before any stage.
 
 ## 8. DeepSeek (Netra) usage rules
 
-- Endpoint: `https://api.netra.sh/v1` (OpenAI-compatible). Source: handbook §4.1.
+- Endpoint: `https://api.netraruntime.com/v1` (OpenAI-compatible). Source: the committee's updated claims example
+  (`contoh-claims.json`); handbook §4.1 names `api.netra.sh`, which serves the same API. `NETRA_BASE_URL` overrides it.
 - Model: `deepseek/deepseek-v4.1-flash:uncensored`. Source: handbook §4.1.
 - Rate limit: 30 requests per minute per key. On HTTP 429, wait, then retry. Do not treat 429 as an error.
 - Team limit: the harness sends at most 10 requests per minute (`NETRA_RPM`, sliding window shared by pipeline, chat and browser agent).
