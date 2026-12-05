@@ -4,6 +4,7 @@ textContent / .value, never as HTML, so evidence text cannot inject markup."""
 from . import theme
 
 CSS = theme.CSS + r"""
+#pend,#sh_pend{max-height:min(420px,50vh);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}/* long approval queue scrolls */
 .seedrow td:first-child{font:500 14px var(--mono)}.acts{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
 .acts a{text-decoration:none;font-size:13px;color:var(--gray-900);border:1px solid var(--alpha-400);border-radius:var(--r-sm);padding:3px 10px;
  transition:background .15s,color .15s}.acts a:hover{color:var(--gray-1000);background:var(--gray-100)}
