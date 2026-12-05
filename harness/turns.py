@@ -17,7 +17,8 @@ AUTO_PROMPT = """AUTO MODE is on: the team left you working alone. Every read-on
 Work through the seed until the evidence is complete: open the home page, find and open the deposit/payment page,
 look for bank, e-wallet, QRIS and VA details, check promo and contact pages, re-run a stage when its artifact is stale or failed.
 Take one action per answer (two if they are independent and serve the same question) and say in one line why. When you are done, propose one team sheet update (it is queued for a
-human to approve, never written by you), then write a short final summary with NO action block: that ends the run."""
+human to approve, never written by you), then write a short final summary with NO action block: that ends the run.
+If you are blocked on a decision only the team can make, write an "ask" block instead: the run pauses until they answer."""
 SID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 TURNS: dict[tuple, "Turn"] = {}
 _lock = threading.Lock()
@@ -56,6 +57,26 @@ def actions(text: str) -> list:
             a = None
         out.append(a if isinstance(a, dict) and a.get("action") in KINDS else None)
     return out
+
+
+def questions(text: str) -> list[dict]:
+    """Valid questions from the answer's ```action {"action": "ask"} blocks: [{q, options, predict}], at most 4,
+    each with 0-4 predicted answers (none = free text). Questions never run anything: they wait for the human."""
+    out = []
+    for m in ACTION_RE.finditer(text or ""):
+        try:
+            a = json.loads(m.group(1))
+        except ValueError:
+            continue
+        if not (isinstance(a, dict) and a.get("action") == "ask" and isinstance(a.get("questions"), list)):
+            continue
+        for q in a["questions"]:
+            if isinstance(q, dict) and isinstance(q.get("q"), str) and q["q"].strip():
+                opts = [str(o)[:200] for o in (q.get("options") or []) if isinstance(o, (str, int, float))][:4]
+                p = q.get("predict")
+                out.append({"q": q["q"][:300], "options": opts,
+                            "predict": p if isinstance(p, int) and 0 <= p < len(opts) else None})
+    return out[:4]
 
 
 PER_ANSWER = 2  # team decision: up to two independent actions per answer
@@ -164,6 +185,8 @@ class Turn:
                 self.add({"role": "user", "ui": "note", "content": "Stopped. Ask again or click Run on a card to continue."})
                 return
             idx, answer = self.generate()
+            if questions(answer):  # the model asked the human: wait for the answer, run nothing on its own
+                return
             todo = runnable(actions(answer), self.auto)
             if not todo or self.stopped:
                 return
