@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import autorun, chat, dossier, inputs, live, model, sheet, turns, vault, webpages
+from . import autorun, chat, dossier, inputs, live, model, orchestrator, sheet, turns, vault, webpages
 from . import claims as C
 from .net import utcnow
 from .parsers import normalize_domain, redact
@@ -364,6 +364,12 @@ class H(BaseHTTPRequestHandler):
             return None
         return d if d in seeds() else None
 
+    def _api_seed(self, parts):
+        """/api/<seed>/<op>; the Seeds-page orchestrator chat may use only the chat endpoints (sessions, turn)."""
+        if len(parts) == 3 and parts[1] == orchestrator.ORCH:
+            return orchestrator.ORCH if parts[2] in ("sessions", "turn") else None
+        return self._seed(parts[1]) if len(parts) > 1 else None
+
     def do_GET(self):
         parts = [p for p in unquote(urlparse(self.path).path).split("/") if p]
         if not parts:
@@ -385,7 +391,7 @@ class H(BaseHTTPRequestHandler):
                 return self._json(200, {"seeds": [{"seed": x, **state(x), "dashboard": (vault.OUT / x / "dashboard.html").exists(),
                                                    **seed_score(x), "submitted": submitted(x), "v": harness_v(x)}
                                                   for x in seeds()]})
-            if len(parts) == 3 and (s := self._seed(parts[1])):
+            if len(parts) == 3 and (s := self._api_seed(parts)):
                 if parts[2] == "sessions":
                     return self._json(200, {"sessions": sessions(s)})
                 if parts[2] == "files":
@@ -457,7 +463,7 @@ class H(BaseHTTPRequestHandler):
             if seed not in seeds():
                 inputs.save_seed({"seed_domain": seed})
             return self._json(200, {"seed": seed})
-        if len(parts) != 3 or parts[0] != "api" or not (s := self._seed(parts[1])):
+        if len(parts) != 3 or parts[0] != "api" or not (s := self._api_seed(parts)):
             return self._json(404, {"error": "not found"})
         if parts[2] == "input":
             clean, err = inputs.save_seed({**body, "seed_domain": s})
