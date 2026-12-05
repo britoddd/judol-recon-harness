@@ -16,23 +16,51 @@ from .net import ALLOWED, UA, Net, utcnow
 from .parsers import etld1, redact
 
 MAX_EL = 80
+# Clickables, accordion / FAQ / tab headers included (many are plain divs wired by JS: matched by aria / data /
+# class, and a class-only match must look clickable and be a short header, not a whole panel). The `max` slots go
+# to the elements nearest the viewport, so after a scroll the lower part of a long page gets ids too.
 ELEMENTS_JS = """(max) => {
-  const sel = 'a[href],button,[role=button],[role=tab],[role=link],[onclick],summary,input,select,textarea';
-  const out = []; let n = 0;
+  const strict = 'a[href],button,[role=button],[role=tab],[role=link],[onclick],summary,input,select,textarea,' +
+                 '[aria-expanded],[aria-controls],[data-toggle],[data-bs-toggle]';
+  const loose = '[class*=accordion],[class*=collaps],[class*=faq],[class*=toggle],[class*=tab-title],[class*=tabs-title]';
   document.querySelectorAll('[data-jr]').forEach(e => e.removeAttribute('data-jr'));
-  for (const e of document.querySelectorAll(sel)) {
+  const c = [];
+  for (const e of document.querySelectorAll(strict + ',' + loose)) {
     const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
     if (r.width < 4 || r.height < 4 || cs.visibility === 'hidden' || cs.display === 'none') continue;
+    if (!e.matches(strict) && (cs.cursor !== 'pointer' || (e.innerText || '').length > 120 || e.querySelector(strict))) continue;
+    const dist = r.bottom < 0 ? -r.bottom : r.top > innerHeight ? r.top - innerHeight : 0;
+    c.push({e, r, dist, i: c.length});
+  }
+  const pick = c.sort((a, b) => a.dist - b.dist || a.i - b.i).slice(0, max).sort((a, b) => a.i - b.i);
+  return pick.map(({e, r}, k) => {
     const tag = e.tagName.toLowerCase(), type = (e.getAttribute('type') || '').toLowerCase();
     const field = ['input', 'select', 'textarea'].includes(tag) || type === 'submit' || !!e.closest('form');
     const text = (e.innerText || e.getAttribute('aria-label') || e.getAttribute('title') || e.getAttribute('alt') ||
                   e.getAttribute('placeholder') || '').replace(/\\s+/g, ' ').trim().slice(0, 60);
-    e.setAttribute('data-jr', ++n);
-    out.push({id: n, tag, text, href: e.getAttribute('href') || null, field, onscreen: r.bottom > 0 && r.top < innerHeight,
-              box: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]});
+    const ax = e.getAttribute('aria-expanded');
+    const toggle = tag === 'summary' ? (e.parentElement && e.parentElement.open ? 'open' : 'closed')
+                 : ax === 'true' ? 'open' : ax === 'false' ? 'closed' : e.matches(loose) && tag !== 'a' ? 'toggle' : null;
+    e.setAttribute('data-jr', k + 1);
+    return {id: k + 1, tag, text, href: e.getAttribute('href') || null, field, toggle,
+            onscreen: r.bottom > 0 && r.top < innerHeight,
+            box: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]};
+  });
+}"""
+# 'expand': open every <details> and every collapsed aria-expanded section in one step. Never clicks a link that
+# goes somewhere, a form control, or a nav / menu / search / login / language toggle.
+EXPAND_JS = """(max) => {
+  let n = 0;
+  document.querySelectorAll('details:not([open])').forEach(d => { if (!d.closest('form')) { d.open = true; n++; } });
+  const skip = /menu|nav|search|cart|login|masuk|daftar|lang|bahasa|account|akun/i;
+  for (const e of document.querySelectorAll('[aria-expanded=false]')) {
     if (n >= max) break;
+    const href = (e.getAttribute('href') || '#').trim();
+    if (e.closest('form,nav,header') || (e.tagName === 'A' && !/^(#|javascript:)/i.test(href))) continue;
+    if (skip.test([e.className, e.id, e.getAttribute('aria-label') || '', e.getAttribute('aria-controls') || ''].join(' '))) continue;
+    e.click(); n++;
   }
-  return out;
+  return n;
 }"""
 # Text near the viewport (a screen above, two below), not the top of the page: after a scroll or an
 # open of /page/#anchor the model reads the section it is looking at. Hidden nodes have no box and drop out.
@@ -144,6 +172,8 @@ class Session:
             pg.mouse.wheel(0, dy)
         elif op == "back":
             pg.go_back(wait_until="load", timeout=20000)
+        elif op == "expand":
+            arg = f"{pg.evaluate(EXPAND_JS, 30)} collapsed section(s) opened"
         elif op != "observe":
             raise ValueError(f"unknown browser op {op!r}")
         pg.wait_for_timeout(1200)
@@ -189,9 +219,13 @@ def for_model(r: dict) -> str:
              f"Cursor: {r['cursor']}"]
     if r["blocked"]:
         lines.append("Blocked by harness: " + "; ".join(r["blocked"]))
-    lines.append("Elements (id kind text -> href); [form] = not clickable; ids stay the same while scrolling:")
+    if r["op"] == "expand":
+        lines.append(f"Expand: {r['arg']}")
+    lines.append("Elements nearest the view (id kind text -> href); [form] = not clickable; [closed] = a collapsed "
+                 "accordion / FAQ / tab: click it to read it; ids are renumbered after each step:")
     for e in r["elements"]:
-        lines.append(f"[{e['id']}] {e['tag']}{' [form]' if e['field'] else ''}{'' if e['onscreen'] else ' (offscreen)'} {e['text']!r}"
+        tg = f" [{e['toggle']}]" if e.get("toggle") else ""
+        lines.append(f"[{e['id']}] {e['tag']}{tg}{' [form]' if e['field'] else ''}{'' if e['onscreen'] else ' (offscreen)'} {e['text']!r}"
                      + (f" -> {e['href']}" if e["href"] else ""))
     lines.append("Text around the current scroll position:\n" + r["text"])
     return "\n".join(lines)
