@@ -24,6 +24,7 @@ report-draft: ; $(RUN) report-draft $(FLAGS)
 all:          ; $(RUN) all $(FLAGS)
 dashboard:    ; $(RUN) dashboard $(FLAGS)
 ask:          ; $(subst docker run --rm,docker run --rm -it,$(RUN)) chat $(FLAGS)
-# View on your PC through an SSH tunnel: ssh -L 8000:localhost:8000 <user>@<vm>, then open http://localhost:8000/<seed>/dashboard.html
-serve:        ; python3 -m http.server 8000 --bind 127.0.0.1 --directory $(OUT)
+# Web UI (dashboards + DeepSeek chat), published on the VM's 127.0.0.1 only.
+# From your PC: ssh -L 8000:localhost:8000 <user>@<vm>, then open http://localhost:8000/
+serve:        ; mkdir -p $(OUT) && docker run --rm -it -p 127.0.0.1:8000:8000 -e NETRA_API_KEY $(if $(wildcard $(ENVFILE)),--env-file $(ENVFILE)) -v $(OUT):/work/output $(IMAGE) web
 test:         ; docker run --rm --entrypoint python $(IMAGE) -m unittest discover -s tests -v

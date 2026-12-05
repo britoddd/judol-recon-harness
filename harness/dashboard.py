@@ -162,7 +162,8 @@ def build(domain: str, inp: dict) -> str:
              f'<span class=chip>Category <b>{tagged("category_claim")}</b></span>'
              f'<span class=chip>Found <b>{tagged("found_at")}</b></span>'
              f'<span class=chip>Team <b>{e(str(inp.get("team")))}</b></span>'
-             f'<span class=chip>Submission <b>{e(str(inp.get("submission_id", "SUB-PENDING")))}</b></span></div></header>')
+             f'<span class=chip>Submission <b>{e(str(inp.get("submission_id", "SUB-PENDING")))}</b></span>'
+             f'<a class=chip href="/chat/{e(domain)}" title="Needs make serve">Ask DeepSeek →</a></div></header>')
 
     # KPI row
     pct = min(100, est["capped"] * 5)

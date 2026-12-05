@@ -4,7 +4,7 @@ import json
 import sys
 from datetime import datetime, timezone
 
-from . import chat, dashboard, dossier, hunt, report, vault
+from . import chat, dashboard, dossier, hunt, report, vault, web
 from .net import Net
 from .parsers import normalize_domain
 from .stages import RECON, Ctx, run_stage
@@ -34,7 +34,7 @@ def load_input(path, domain):
 
 def main():
     ap = argparse.ArgumentParser(prog="harness")
-    ap.add_argument("cmd", choices=["hunt", "chat", "recon", "cluster", "claims", "dossier", "report-draft", "dashboard", "all"])
+    ap.add_argument("cmd", choices=["web", "hunt", "chat", "recon", "cluster", "claims", "dossier", "report-draft", "dashboard", "all"])
     ap.add_argument("--input", default="input.json")
     ap.add_argument("--domain")
     ap.add_argument("--dry-run", action="store_true", help="print planned requests, send nothing")
@@ -43,6 +43,9 @@ def main():
     ap.add_argument("--keyword", default="gacor", help="hunt: keyword to look for in certificate names")
     ap.add_argument("--days", type=int, default=3, help="hunt: only certificates issued in the last N days")
     a = ap.parse_args()
+    if a.cmd == "web":
+        web.run()
+        return
     if a.cmd == "hunt":
         vault.OUT.mkdir(parents=True, exist_ok=True)
         rows = hunt.hunt(Net(vault.OUT / "hunt-requests.log", a.dry_run), a.keyword, a.days)

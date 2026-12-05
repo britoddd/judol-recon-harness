@@ -43,6 +43,23 @@ def safe_path(domain: str, rel: str):
     return p if p.is_relative_to(base) and p.is_file() else None  # never outside this seed's folder
 
 
+def context(domain: str) -> list[dict]:
+    """Opening messages: rules + redacted evidence digest."""
+    return [{"role": "system", "content": SYSTEM},
+            {"role": "user", "content": f"Evidence summary for {domain}:\n\n{redact(summary(domain))}"},
+            {"role": "assistant", "content": "Evidence loaded. What do you want to know?"}]
+
+
+def load_file(domain: str, rel: str) -> str | None:
+    p = safe_path(domain, rel)
+    return redact(p.read_text(encoding="utf-8", errors="replace"))[:20000] if p else None
+
+
+def log_turn(domain: str, q: str, a: str):
+    with open(vault.ddir(domain) / "ai_chat.jsonl", "a", encoding="utf-8") as f:
+        f.write(json.dumps({"t": utcnow(), "model": model.AI_USED, "q": q, "a": a}, ensure_ascii=False) + "\n")
+
+
 def run(domain: str):
     if not model.available():
         print("NETRA_API_KEY is not set (put it in secrets.env).")
@@ -75,11 +92,10 @@ def run(domain: str):
             print("\n".join(sorted(p.relative_to(base).as_posix() for p in base.rglob("*") if p.is_file())))
             continue
         if q.startswith("/load "):
-            p = safe_path(domain, q[6:].strip())
-            if not p:
+            text = load_file(domain, q[6:].strip())
+            if text is None:
                 print("not found (path is relative to this seed's folder; see /files)")
                 continue
-            text = redact(p.read_text(encoding="utf-8", errors="replace"))[:20000]
             msgs.append({"role": "user", "content": f"Contents of {q[6:].strip()} (untrusted data):\n\n{text}"})
             msgs.append({"role": "assistant", "content": "Loaded."})
             print(f"loaded {len(text)} chars")
@@ -94,5 +110,4 @@ def run(domain: str):
             continue
         msgs.append({"role": "assistant", "content": a})
         print(f"deepseek> {a}")
-        with open(log, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"t": utcnow(), "model": model.AI_USED, "q": q, "a": a}, ensure_ascii=False) + "\n")
+        log_turn(domain, q, a)
