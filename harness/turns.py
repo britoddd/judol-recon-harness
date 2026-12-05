@@ -7,7 +7,7 @@ import re
 import threading
 import time
 
-from . import chat, live, model, sheet, vault
+from . import chat, live, model, orchestrator, sheet, vault
 from .net import utcnow
 
 ACTION_RE = re.compile(r"```action[^\n]*\n(.*?)```", re.S)
@@ -47,7 +47,7 @@ def save(seed, sid, sess):
     tmp.replace(p)  # atomic: a reader never sees half a file
 
 
-def actions(text: str) -> list:
+def actions(text: str, seed: str = "") -> list:
     """Action blocks in order; index k matches the card index the page renders (invalid blocks keep their slot)."""
     out = []
     for m in ACTION_RE.finditer(text or ""):
@@ -55,7 +55,7 @@ def actions(text: str) -> list:
             a = json.loads(m.group(1))
         except ValueError:
             a = None
-        out.append(a if isinstance(a, dict) and a.get("action") in KINDS else None)
+        out.append(a if isinstance(a, dict) and a.get("action") in (orchestrator.KINDS if seed == orchestrator.ORCH else KINDS) else None)
     return out
 
 
@@ -100,6 +100,8 @@ def runnable(acts: list, auto: bool) -> list[tuple[int, dict]]:
 
 
 def label(a: dict, seed: str) -> str:
+    if seed == orchestrator.ORCH:
+        return orchestrator.label(a)
     if a["action"] == "stage":
         return f"stage {a.get('stage')}"
     if a["action"] == "capture":
@@ -118,7 +120,7 @@ def running(seed, sid) -> bool:
 
 class Turn:
     def __init__(self, seed, sid, auto):
-        self.seed, self.sid, self.auto, self.budget = seed, sid, bool(auto), AUTO_STEPS
+        self.seed, self.sid, self.auto, self.budget = seed, sid, bool(auto) and seed != orchestrator.ORCH, AUTO_STEPS  # the orchestrator never runs alone
         self.events: list[dict] = []
         self.cv = threading.Condition()
         self.running = True
@@ -165,7 +167,7 @@ class Turn:
                 if m.get("role") in ("user", "assistant") and m.get("ui") != "note" and isinstance(m.get("content"), str)]
         self.emit(t="gen")
         parts, usage = [], {}
-        ctx = chat.context(self.seed, actions=True) + ([{"role": "system", "content": AUTO_PROMPT}] if self.auto else [])
+        ctx = (orchestrator.context() if self.seed == orchestrator.ORCH else chat.context(self.seed, actions=True)) + ([{"role": "system", "content": AUTO_PROMPT}] if self.auto else [])
         for kind, val in model.stream(ctx + hist[-40:],
                                       on_wait=lambda w: self.emit(t="wait", seconds=round(w, 1), rpm=model.RPM)):
             if kind == "delta":
@@ -187,7 +189,7 @@ class Turn:
             idx, answer = self.generate()
             if questions(answer):  # the model asked the human: wait for the answer, run nothing on its own
                 return
-            todo = runnable(actions(answer), self.auto)
+            todo = runnable(actions(answer, self.seed), self.auto)
             if not todo or self.stopped:
                 return
             for k, a in todo:
@@ -230,6 +232,11 @@ class Turn:
         self.mark(idx, k, how)
         self.emit(t="acting", idx=idx, k=k)
         lab = label(a, self.seed)
+        if self.seed == orchestrator.ORCH:
+            ok, text = orchestrator.act(a)
+            self.add({"role": "user", "ui": "run", "label": lab, "ok": ok, "tail": "" if ok else text[:300],
+                      "content": f"[harness] {text}" + chr(10) * 2 + "Continue."})
+            return
         if a["action"] == "sheet":
             return self.sheet_act(a, lab, how)
         if a["action"] == "read":
@@ -347,7 +354,7 @@ def decide(seed, sid, idx, k, decision, auto) -> str | None:
     sess = load(seed, sid)
     try:
         m = sess["messages"][idx]
-        a = actions(m["content"])[k] if m["role"] == "assistant" else None
+        a = actions(m["content"], seed)[k] if m["role"] == "assistant" else None
     except (IndexError, KeyError, TypeError):
         a = None
     if not a:
