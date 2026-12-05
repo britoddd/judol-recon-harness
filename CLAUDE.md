@@ -295,6 +295,7 @@ Define these entry points. Keep each one small.
 - `make dossier` — build the dossier PDF.
 - `make report-draft` — draft abuse reports. Do not send.
 - `make all DOMAIN=<seed>` — run the full read-only pipeline, stop before send.
+- `make serve` — local web UI (127.0.0.1 only): team settings, per-seed input, start runs, approve cluster candidates, dashboards, DeepSeek chat.
 
 ---
 

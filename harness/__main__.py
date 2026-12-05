@@ -4,38 +4,26 @@ import json
 import sys
 from datetime import datetime, timezone
 
-from . import chat, dashboard, dossier, hunt, report, vault, web
+from . import chat, dashboard, dossier, hunt, inputs, report, vault, web
 from .net import Net
-from .parsers import normalize_domain
 from .stages import RECON, Ctx, run_stage
 
-CATEGORIES = ("judol", "penipuan", "ilegal_lain", "tidak_yakin")
-
-
 def load_input(path, domain):
-    inp = json.load(open(path, encoding="utf-8")) if path else {}
-    seed = normalize_domain(domain or inp.get("seed_domain") or "")
-    if inp.get("seed_domain") and normalize_domain(inp["seed_domain"]) != seed:
-        sys.exit(f"DOMAIN={seed} does not match input seed_domain={inp['seed_domain']}")
-    inp["seed_domain"] = seed
-    if inp.get("category_claim") and inp["category_claim"] not in CATEGORIES:
-        sys.exit(f"category_claim must be one of {CATEGORIES}")
+    try:
+        inp = inputs.load(path, domain)
+    except ValueError as e:
+        sys.exit(f"input error: {e}")
     if inp.get("found_at"):
-        t = datetime.fromisoformat(inp["found_at"])
-        if t.tzinfo is None:
-            sys.exit("found_at needs a time zone (ISO 8601, e.g. 2026-12-05T14:20:00+07:00)")
-        age = (datetime.now(timezone.utc) - t).total_seconds() / 3600
+        age = (datetime.now(timezone.utc) - datetime.fromisoformat(inp["found_at"])).total_seconds() / 3600
         if age > 24:
             print(f"WARNING: found_at is {age:.1f}h old; handbook wants <= 24h before submit.")
-    for d in inp.get("candidates") or []:
-        normalize_domain(d)
     return inp
 
 
 def main():
     ap = argparse.ArgumentParser(prog="harness")
     ap.add_argument("cmd", choices=["web", "hunt", "chat", "recon", "cluster", "claims", "dossier", "report-draft", "dashboard", "all"])
-    ap.add_argument("--input", default="input.json")
+    ap.add_argument("--input", default="input.json", help="optional; team/contact and per-seed fields can live in output/")
     ap.add_argument("--domain")
     ap.add_argument("--dry-run", action="store_true", help="print planned requests, send nothing")
     ap.add_argument("--approve", action="store_true", help="allow fetching public-signal cluster candidates")

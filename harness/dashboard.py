@@ -163,6 +163,7 @@ def build(domain: str, inp: dict) -> str:
              f'<span class=chip>Found <b>{tagged("found_at")}</b></span>'
              f'<span class=chip>Team <b>{e(str(inp.get("team")))}</b></span>'
              f'<span class=chip>Submission <b>{e(str(inp.get("submission_id", "SUB-PENDING")))}</b></span>'
+             f'<a class=chip href="/seed/{e(domain)}" title="Needs make serve">Edit & run →</a>'
              f'<a class=chip href="/chat/{e(domain)}" title="Needs make serve">Ask DeepSeek →</a></div></header>')
 
     # KPI row

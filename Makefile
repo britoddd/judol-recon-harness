@@ -10,11 +10,10 @@ FLAGS  = $(if $(DOMAIN),--domain $(DOMAIN)) $(if $(APPROVE),--approve) $(if $(DR
 RUN    = docker run --rm -e NETRA_API_KEY -e URLSCAN_API_KEY -e HARNESS_DELAY $(if $(wildcard $(ENVFILE)),--env-file $(ENVFILE)) \
          -v $(OUT):/work/output -v $(CURDIR)/$(INPUT):/work/input.json:ro $(IMAGE) --input /work/input.json
 
-.PHONY: hunt init ask build recon cluster claims dossier report-draft dashboard all test serve
+.PHONY: hunt ask build recon cluster claims dossier report-draft dashboard all test serve
 KEYWORD ?= gacor
 DAYS    ?= 3
 hunt:         ; mkdir -p $(OUT) && docker run --rm -v $(OUT):/work/output $(IMAGE) hunt --keyword $(KEYWORD) --days $(DAYS)
-init:         ; python3 harness/init_input.py $(DOMAIN) $(INPUT)
 build:        ; docker build -t $(IMAGE) .
 recon:        ; $(RUN) recon $(FLAGS)
 cluster:      ; $(RUN) cluster $(FLAGS)

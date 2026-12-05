@@ -3,10 +3,13 @@ Binds inside the container; the Makefile publishes it on the VM's 127.0.0.1 only
 It never contacts a target: the model sees only local evidence files, same as `make ask`."""
 import json
 import mimetypes
+import subprocess
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-from . import chat, model, vault
+from . import chat, inputs, model, vault, webpages
 from .parsers import normalize_domain
 
 PAGE = r"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -51,7 +54,7 @@ button.send:disabled{opacity:.5;cursor:wait}.hint{max-width:860px;margin:6px aut
 :focus-visible{outline:2px solid #fff;outline-offset:2px}
 </style><body>
 <header><div><div class=k>Ask DeepSeek · read-only evidence</div><h1>__SEED__</h1></div>
-<nav><a href="/__SEED__/dashboard.html">Dashboard</a> · <a href="/">All seeds</a></nav></header>
+<nav><a href="/seed/__SEED__">Edit & run</a> · <a href="/__SEED__/dashboard.html">Dashboard</a> · <a href="/">All seeds</a></nav></header>
 <div class=app><aside><h2>Evidence files</h2><p>Click a file to add it to the conversation.</p><div id=files></div></aside>
 <main><div id=log><div class=msgs id=msgs></div></div>
 <div class=chips id=chips></div>
@@ -105,14 +108,46 @@ q.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefau
 $("#f").addEventListener("submit",e=>{e.preventDefault();const t=q.value;q.value="";q.style.height="auto";ask(t)});q.focus();
 </script></body></html>"""
 
-INDEX = """<!doctype html><meta charset="utf-8"><title>Judol recon</title><style>body{background:#0f172a;color:#e2e8f0;
-font:15px system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 20px}a{color:#60a5fa;text-decoration:none}
-li{padding:8px 0;border-bottom:1px solid rgba(255,255,255,.08);list-style:none;display:flex;justify-content:space-between}
-ul{padding:0}code{font:14px ui-monospace,Consolas,monospace}</style><h1>Seeds</h1><ul>__ROWS__</ul>"""
+RUNS: dict[str, dict] = {}  # seed -> {"proc", "cmd"}
+CMDS = {"dry": ["all", "--dry-run"], "all": ["all"], "recon": ["recon"], "cluster": ["cluster", "--approve"],
+        "dossier": ["dossier"], "report": ["report-draft"]}
+APP_DIR = Path(__file__).resolve().parent.parent
 
 
 def seeds() -> list[str]:
     return sorted(p.name for p in vault.OUT.iterdir() if p.is_dir() and not p.name.startswith("_")) if vault.OUT.is_dir() else []
+
+
+def state(seed: str) -> dict:
+    r = RUNS.get(seed)
+    if not r:
+        return {"state": "idle", "cmd": None}
+    code = r["proc"].poll()
+    return {"state": "running" if code is None else ("done" if code == 0 else "failed"), "cmd": r["cmd"]}
+
+
+def start_run(seed: str, key: str) -> str | None:
+    if key not in CMDS:
+        return "unknown command"
+    if state(seed)["state"] == "running":
+        return "a run is already in progress for this seed"
+    log = open(vault.ddir(seed) / "run.log", "w", encoding="utf-8")
+    log.write(f"$ harness {' '.join(CMDS[key])} --domain {seed}\n")
+    log.flush()
+    proc = subprocess.Popen([sys.executable, "-u", "-m", "harness", *CMDS[key], "--domain", seed],
+                            stdout=log, stderr=subprocess.STDOUT, cwd=APP_DIR)
+    RUNS[seed] = {"proc": proc, "cmd": " ".join(CMDS[key])}
+    return None
+
+
+def status(seed: str) -> dict:
+    base = vault.OUT / seed
+    log = (base / "run.log").read_text(encoding="utf-8", errors="replace") if (base / "run.log").exists() else ""
+    cl = vault.load(seed, "cluster", {})
+    cands = [] if cl.get("approved") else [{"domain": d, "via": v} for d, v in (cl.get("candidates") or {}).items()]
+    outs = [f for f in ("dashboard.html", "claims.json", "dossier.pdf", "requests.log") if (base / f).exists()]
+    outs += [f"reports/{p.name}" for p in sorted((base / "reports").glob("*.txt"))] if (base / "reports").is_dir() else []
+    return {**state(seed), "log": "\n".join(log.splitlines()[-400:]), "candidates": cands, "outputs": outs}
 
 
 class H(BaseHTTPRequestHandler):
@@ -122,11 +157,12 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(b)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Frame-Options", "DENY")
         self.end_headers()
         self.wfile.write(b)
 
     def _json(self, code, obj):
-        self._send(code, json.dumps(obj, ensure_ascii=False), "application/json; charset=utf-8")
+        self._send(code, json.dumps(obj, ensure_ascii=False, default=str), "application/json; charset=utf-8")
 
     def _seed(self, name):
         try:
@@ -136,31 +172,67 @@ class H(BaseHTTPRequestHandler):
         return d if d in seeds() else None
 
     def do_GET(self):
-        path = unquote(urlparse(self.path).path)
-        parts = [p for p in path.split("/") if p]
+        parts = [p for p in unquote(urlparse(self.path).path).split("/") if p]
         if not parts:
-            rows = "".join(f'<li><code>{s}</code><span><a href="/chat/{s}">Ask DeepSeek</a> · <a href="/{s}/dashboard.html">Dashboard</a></span></li>'
-                           for s in seeds()) or "<li>No seeds yet. Run make all DOMAIN=…</li>"
-            return self._send(200, INDEX.replace("__ROWS__", rows))
+            return self._send(200, webpages.render(webpages.HOME))
+        if parts[0] == "seed" and len(parts) == 2 and (s := self._seed(parts[1])):
+            return self._send(200, webpages.render(webpages.SEED, s))
         if parts[0] == "chat" and len(parts) == 2 and (s := self._seed(parts[1])):
             return self._send(200, PAGE.replace("__SEED__", s))
-        if parts[0] == "api" and len(parts) == 3 and parts[2] == "files" and (s := self._seed(parts[1])):
-            base = vault.OUT / s
-            files = sorted(p.relative_to(base).as_posix() for p in base.rglob("*")
-                           if p.is_file() and p.name != "dashboard.html" and p.suffix.lower() in (".json", ".jsonl", ".html", ".txt", ".log"))
-            return self._json(200, {"files": files})
+        if parts[0] == "api":
+            if parts[1:] == ["team"]:
+                return self._json(200, inputs.team())
+            if parts[1:] == ["seeds"]:
+                return self._json(200, {"seeds": [{"seed": x, **state(x), "dashboard": (vault.OUT / x / "dashboard.html").exists()}
+                                                  for x in seeds()]})
+            if len(parts) == 3 and (s := self._seed(parts[1])):
+                if parts[2] == "files":
+                    base = vault.OUT / s
+                    return self._json(200, {"files": sorted(
+                        p.relative_to(base).as_posix() for p in base.rglob("*") if p.is_file() and p.name != "dashboard.html"
+                        and p.suffix.lower() in (".json", ".jsonl", ".html", ".txt", ".log"))})
+                if parts[2] == "input":
+                    return self._json(200, inputs.seed_input(s))
+                if parts[2] == "status":
+                    return self._json(200, status(s))
+            return self._json(404, {"error": "not found"})
         if (s := self._seed(parts[0])) and (p := chat.safe_path(s, "/".join(parts[1:]))):  # static evidence, read-only
             return self._send(200, p.read_bytes(), mimetypes.guess_type(p.name)[0] or "application/octet-stream")
         self._send(404, "not found")
 
-    def do_POST(self):  # local UI API only; nothing here talks to a target
+    def _trusted(self) -> bool:
+        """Only this UI may POST: same Origin, JSON body. Stops other sites in the browser from starting runs."""
+        origin = self.headers.get("Origin")
+        same = origin is None or urlparse(origin).netloc == self.headers.get("Host")
+        return same and (self.headers.get("Content-Type") or "").startswith("application/json")
+
+    def do_POST(self):  # local UI API only; runs go through the same GET/HEAD-only harness as the CLI
+        if not self._trusted():
+            return self._json(403, {"error": "forbidden"})
         parts = [p for p in unquote(urlparse(self.path).path).split("/") if p]
-        if len(parts) != 3 or parts[0] != "api" or not (s := self._seed(parts[1])):
-            return self._json(404, {"error": "not found"})
         try:
             body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 2_000_000)) or b"{}")
         except ValueError:
             return self._json(400, {"error": "bad json"})
+        if parts == ["api", "team"]:
+            t, err = inputs.save_team(body)
+            return self._json(400, {"error": "; ".join(err)}) if err else self._json(200, t)
+        if parts == ["api", "new"]:
+            try:
+                seed = normalize_domain(str(body.get("seed_domain", "")))
+            except ValueError as e:
+                return self._json(400, {"error": str(e)})
+            if seed not in seeds():
+                inputs.save_seed({"seed_domain": seed})
+            return self._json(200, {"seed": seed})
+        if len(parts) != 3 or parts[0] != "api" or not (s := self._seed(parts[1])):
+            return self._json(404, {"error": "not found"})
+        if parts[2] == "input":
+            clean, err = inputs.save_seed({**body, "seed_domain": s})
+            return self._json(400, {"error": "; ".join(err)}) if err else self._json(200, {"ok": True})
+        if parts[2] == "run":
+            err = start_run(s, str(body.get("cmd", "")))
+            return self._json(409, {"error": err}) if err else self._json(200, {"ok": True})
         if parts[2] == "load":
             text = chat.load_file(s, str(body.get("path", "")))
             return self._json(200, {"text": text}) if text is not None else self._json(404, {"error": "file not found"})
