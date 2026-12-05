@@ -131,6 +131,7 @@ button{font-family:var(--sans)}
 .m .body{min-width:0;flex:1;padding-top:3px}
 .m.me{justify-content:flex-end}.m.me .av{display:none}
 .m.me .body{flex:0 1 auto;max-width:85%;background:var(--gray-100);border:1px solid var(--alpha-400);border-radius:var(--r-lg);padding:8px 14px}
+.m.me.queued .body{opacity:.6;border-style:dashed}.m.me.queued .body::after{content:"queued · sends when the answer finishes";display:block;font-size:11px;color:var(--gray-600,#666);margin-top:4px}
 .m.sys{gap:10px;align-items:center}.m.sys .av{width:20px;height:20px;font-size:10px;margin-left:4px}
 .m.sys .body{color:var(--gray-900);font-size:13px;padding:0}
 .m.err .body{color:var(--red-900)}
@@ -689,16 +690,24 @@ async function follow(){if(following)return;following=busy=true;$("#send").disab
     else if(ev.t==="note")add("sys",esc(ev.text));
     else if(ev.t==="error"){drop();add("err","No answer: "+esc(ev.error)+". Try again.")}}}}
  catch(e){drop();add("err","Lost the live view: "+esc(e.message)+". The chat keeps running on the server; reload to reattach.")}
- following=busy=false;$("#send").disabled=false;document.body.classList.remove("busy-auto");SHEETROW=null;
- const keep=log.scrollTop;await openSession(sid,true);log.scrollTop=keep;stick(true);loadSessions();$("#q").focus()}
+ SHEETROW=null;  // stay busy through the reload: a message sent now would be wiped by this older snapshot
+ const keep=log.scrollTop;await openSession(sid,true);log.scrollTop=keep;stick(true);loadSessions();
+ following=busy=false;$("#send").disabled=false;document.body.classList.remove("busy-auto");
+ if(queued){const t=queued;queued=null;ask(t)}else $("#q").focus()}
 $("#stop").onclick=async()=>{$("#stop").disabled=true;try{await post("/turn",{sid,op:"stop"})}catch(e){add("err",esc(e.message))}
  setTimeout(()=>$("#stop").disabled=false,1500)};
 {const n=$("#nerd"),on=v=>{document.body.classList.toggle("nerd",v);n.setAttribute("aria-pressed",v);localStorage.setItem("jr-nerd",v?"1":"")};
  on(!!localStorage.getItem("jr-nerd"));n.onclick=()=>on(!document.body.classList.contains("nerd"))}
-async function ask(q){if(busy||!q.trim())return;$("#chips").hidden=true;
+/* a message typed while a turn runs is queued (one bubble, merged) and sent when the turn ends; never dropped */
+let queued=null;
+async function ask(q){if(!q.trim())return;$("#chips").hidden=true;
+ if(busy){queued=queued?queued+"\n\n"+q:q;box.querySelector(".m.me.queued")?.remove();
+  add("me",inline(queued).replace(/\n/g,"<br>")).classList.add("queued");stick(true);return}
  if(!sid){sid=new Date().toISOString().replace(/\D/g,"").slice(0,14)+"-"+Math.random().toString(36).slice(2,6);history.replaceState(null,"","?s="+sid)}
- add("me",inline(q).replace(/\n/g,"<br>"));stick(true);
- try{await post("/turn",{sid,op:"ask",text:q,auto:$("#auto").checked})}catch(e){add("err","Not sent: "+esc(e.message));return}
+ const me=add("me",inline(q).replace(/\n/g,"<br>"));stick(true);
+ try{await post("/turn",{sid,op:"ask",text:q,auto:$("#auto").checked})}
+ catch(e){me.remove();if(!$("#q").value.trim())$("#q").value=q;  // refused (e.g. still running elsewhere): text back in the box
+  add("err","Not sent: "+esc(e.message)+". Your message is back in the box.");return}
  msgs.push({role:"user",content:q});loadSessions();follow()}
 function chip(t,q,cls){const b=document.createElement("button");b.type="button";b.className="chip"+(cls?" "+cls:"");
  b.textContent=t;b.title=q||t;b.onclick=()=>ask(q||t);$("#chips").appendChild(b)}
