@@ -179,6 +179,14 @@ button{font-family:var(--sans)}
 .think .tm{font:12px var(--mono);color:var(--gray-700)}
 @keyframes shimmer{from{background-position:100% 0}to{background-position:0 0}}
 .stats{margin-top:8px;font:11.5px var(--mono);color:var(--gray-700)}
+body:not(.nerd) .stats,body:not(.nerd) .totals,body:not(.nerd) .think .tm{display:none}
+.nerd-btn{border:0;background:none;font:14px var(--sans);color:var(--gray-900);padding:6px 10px;border-radius:var(--r-sm);cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:background .15s,color .15s}
+.nerd-btn:hover{color:var(--gray-1000);background:var(--gray-100)}.nerd-btn[aria-pressed=true]{color:var(--gray-1000);background:var(--gray-100)}
+.nerd-btn .dot{width:6px;height:6px;border-radius:50%;background:var(--gray-500)}.nerd-btn[aria-pressed=true] .dot{background:var(--green-900)}
+.act .sd{margin:0;padding:6px 12px 10px;list-style:none;font-size:13px}.act .sd li{padding:2px 0;word-break:break-word}
+.act .sd b{font-weight:500;color:var(--gray-900);margin-right:6px}.act .sd s{color:var(--red-900);text-decoration-color:rgba(255,97,102,.5)}
+.act .sd ins{color:var(--green-900);text-decoration:none}.act.sheet .k{color:var(--amber-900);border-color:rgba(245,165,36,.35)}
+#stop{display:none}body.busy-auto #stop{display:inline-flex}body.busy-auto #send{display:none}
 .dots span{display:inline-block;width:5px;height:5px;margin-right:4px;border-radius:50%;background:var(--gray-700);animation:b 1s infinite}
 .dots span:nth-child(2){animation-delay:.15s}.dots span:nth-child(3){animation-delay:.3s}
 @keyframes b{0%,80%,100%{opacity:.25}40%{opacity:1}}
@@ -229,7 +237,7 @@ button{font-family:var(--sans)}
 <header class="top">
   <div class="crumb"><a href="/" aria-label="All seeds">Judol recon</a><span class="slash" aria-hidden="true">/</span>
     <span class="seed">__SEED__</span><span class="badge">read-only</span></div>
-  <nav aria-label="Seed pages"><a href="/">Seeds</a><a href="/seed/__SEED__">Run</a><a href="/__SEED__/dashboard.html">Dashboard</a><a href="/chat/__SEED__" aria-current="page">DeepSeek</a></nav>
+  <nav aria-label="Seed pages"><a href="/">Seeds</a><a href="/seed/__SEED__">Run</a><a href="/__SEED__/dashboard.html">Dashboard</a><a href="/chat/__SEED__" aria-current="page">DeepSeek</a><button class="nerd-btn" id="nerd" type="button" aria-pressed="false" title="Show token speed, token counts and timers"><span class="dot" aria-hidden="true"></span>Stats</button></nav>
 </header>
 
 <div class="app" id="app">
@@ -261,8 +269,9 @@ button{font-family:var(--sans)}
         <label for="q" style="position:absolute;left:-9999px">Message</label>
         <textarea id="q" rows="1" placeholder="Ask about this seed's evidence…"></textarea>
         <div class="bar"><div class="ctx" id="ctx" aria-label="Files in the conversation"></div>
-          <label class="auto" title="Browser steps run without a click, up to 8 per question. Stage re-runs and captures still ask.">
-            <input type="checkbox" id="auto"><span class="sw" aria-hidden="true"></span>Auto-run browser</label>
+          <label class="auto" title="Leave it working: every read-only action (browser steps, stage re-runs, captures) runs without a click, up to 30 per question. It keeps going with the tab closed. Team sheet edits are queued for your approval.">
+            <input type="checkbox" id="auto"><span class="sw" aria-hidden="true"></span>Auto mode</label>
+          <button class="btn" id="stop" type="button">Stop</button>
           <button class="btn primary" id="send" type="submit">Send
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
       </div>
@@ -483,9 +492,10 @@ function newChat(){if(busy)return;sid=null;msgs=[];history.replaceState(null,"",
 $("#new-chat").onclick=newChat;
 
 function render(){box.replaceChildren();inChat.clear();$("#ctx").replaceChildren();
- add("sys","Evidence summary for <code>"+SEED+"</code> is loaded. Select a file to read it, or ask a question. DeepSeek may propose a new read-only capture; nothing runs until you click Run.");
+ add("sys","Evidence summary for <code>"+SEED+"</code> is loaded. Select a file to read it, or ask a question. DeepSeek may propose a new read-only capture; nothing runs until you click Run, unless Auto mode is on.");
  msgs.forEach((m,i)=>{if(m.ui==="ack")return;
   if(m.ui==="load"){markInChat(m.label);add("sys","Added <code>"+esc(m.label)+"</code> to the conversation.");return}
+  if(m.ui==="note"){add("sys",esc(m.content));return}
   if(m.ui==="run"){if(!m.label.startsWith("browser:"))runNote(m.label,m.ok);return}
   if(m.role==="user")add("me",inline(m.content).replace(/\n/g,"<br>"));
   else{const b=add("ai","").querySelector(".body");renderAI(b,m.content,i);const st=statsLine(m.usage);if(st)b.appendChild(st)}});
@@ -499,25 +509,35 @@ function renderAI(el,text,idx){el.replaceChildren();
  text.split(/```action[^\n]*\n([\s\S]*?)```/).forEach((p,i)=>{
   if(i%2===0){if(p.trim()){const d=document.createElement("div");d.innerHTML=md(p);el.appendChild(d)}return}
   let a=null;try{a=JSON.parse(p)}catch(e){}
-  if(!a||!["stage","capture","browse"].includes(a.action)){const d=document.createElement("div");d.innerHTML="<pre><code>"+esc(p)+"</code></pre>";el.appendChild(d);return}
+  if(!a||!["stage","capture","browse","sheet"].includes(a.action)){const d=document.createElement("div");d.innerHTML="<pre><code>"+esc(p)+"</code></pre>";el.appendChild(d);return}
   el.appendChild(actionCard(a,idx,(i-1)/2))})}
 const BROWSE={open:a=>"Open https://"+SEED+(a.arg||"/"),click:a=>"Click element ["+a.arg+"]",hover:a=>"Move cursor to element ["+a.arg+"]",
  scroll:a=>"Scroll "+((+a.arg||700)<0?"up ":"down ")+Math.abs(+a.arg||700)+"px",back:()=>"Go back",observe:()=>"Look at the page again"};
-const actLabel=a=>a.action==="stage"?"stage "+String(a.stage):a.action==="capture"?"capture https://"+SEED+String(a.path):
+const sheetLabel=a=>"Update team sheet: "+Object.keys(a.fields||{}).join(", ");
+const actLabel=a=>a.action==="sheet"?sheetLabel(a):a.action==="stage"?"stage "+String(a.stage):a.action==="capture"?"capture https://"+SEED+String(a.path):
  "browser: "+(BROWSE[a.op]||(()=>String(a.op)))(a);
-function actionCard(a,idx,k){const c=document.createElement("div");c.className="act";if(a.action==="browse")c.dataset.auto="1";
+function actionCard(a,idx,k){const c=document.createElement("div");c.className="act"+(a.action==="sheet"?" sheet":"");if(a.action==="browse")c.dataset.auto="1";
  c.innerHTML='<div class="act-h"><span class="k">read-only</span><span class="what"></span></div><div class="why"></div>'+
   '<div class="act-f"><button class="btn primary sm run" type="button">Run</button><button class="btn sm skip" type="button">Skip</button><span class="st"></span></div>';
- c.querySelector(".what").textContent=a.action==="stage"?"Re-run "+a.stage+" for "+SEED:a.action==="capture"?"Screenshot https://"+SEED+a.path:
+ if(a.action==="sheet"){c.querySelector(".k").textContent="team sheet";c.querySelector(".run").textContent="Approve & write";sheetDiff(c,a)}
+ c.querySelector(".what").textContent=a.action==="sheet"?sheetLabel(a):a.action==="stage"?"Re-run "+a.stage+" for "+SEED:a.action==="capture"?"Screenshot https://"+SEED+a.path:
   "Browser · "+(BROWSE[a.op]||(()=>String(a.op)))(a);
  c.querySelector(".why").textContent=a.why||"";if(!a.why)c.querySelector(".why").remove();
  const st=c.querySelector(".st"),done=(msgs[idx].done||{})[k];
  const finish=(t,cls)=>{c.querySelectorAll(".act-f button").forEach(b=>b.remove());st.textContent=t;st.className="st "+(cls||"")};
  c.dataset.idx=idx;c.dataset.k=k;
- if(done){finish(done==="skip"?"Skipped":done==="auto"?"Auto-ran":"Ran","");return c}
+ if(done){finish(done==="skip"?"Skipped":done==="auto"?(a.action==="sheet"?"Queued for approval":"Auto-ran"):a.action==="sheet"?"Approved":"Ran","");return c}
  c.querySelector(".skip").onclick=()=>decide(idx,k,"skip",finish);
  c.querySelector(".run").onclick=()=>decide(idx,k,"run",finish);return c}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+/* sheet cards list each cell as current -> proposed, read from the live sheet, so approval means approving exactly this */
+let SHEETROW=null;
+async function sheetDiff(c,a){const ul=document.createElement("ul");ul.className="sd";c.querySelector(".act-h").after(ul);
+ try{SHEETROW??=fetch(API+"/sheet").then(r=>r.json());const j=await SHEETROW,r=(j.rows||[])[0]||{};
+  if(!j.enabled||j.error){ul.innerHTML="<li>"+esc(j.error||"Team sheet not connected (SHEET_URL / SHEET_TOKEN).")+"</li>";return}
+  Object.entries(a.fields||{}).forEach(([k,v])=>{const li=document.createElement("li"),o=r[k]||"";
+   li.innerHTML="<b>"+esc(k)+"</b>"+(o===String(v)?"<span>unchanged</span>":(o?"<s>"+esc(o)+"</s> → ":"")+"<ins>"+esc(String(v))+"</ins>");ul.appendChild(li)})}
+ catch(e){ul.innerHTML="<li>Could not read the sheet.</li>"}}
 async function decide(idx,k,op,finish){if(busy)return;
  try{await post("/turn",{sid,op,idx,k,auto:$("#auto").checked})}catch(e){add("err",esc(e.message));return}
  (msgs[idx].done??={})[k]=op;finish(op==="skip"?"Skipped":"Running…");if(op==="run")follow()}
@@ -566,7 +586,7 @@ function updateTotals(){const us=msgs.map(m=>m.usage).filter(Boolean);
 
 /* the server owns each turn; the page follows it and can reattach after a refresh */
 let following=false;
-async function follow(){if(following)return;following=busy=true;$("#send").disabled=true;
+async function follow(){if(following)return;following=busy=true;$("#send").disabled=true;document.body.classList.add("busy-auto");
  const base=msgs.length;let pend=null,raf=0;
  const newPend=()=>{const w=add("ai",""),body=w.querySelector(".body");pend={w,body,th:thinker(body),out:body.querySelector(".out"),text:""};stick(true)};
  const drop=()=>{if(pend){pend.th.stop();pend.w.remove();pend=null}};
@@ -583,17 +603,23 @@ async function follow(){if(following)return;following=busy=true;$("#send").disab
      msgs[ev.i]=m;
      if(m.role==="assistant"){if(!pend)newPend();pend.th.stop();cancelAnimationFrame(raf);renderAI(pend.body,m.content,ev.i);
       const st=statsLine(m.usage);if(st)pend.body.appendChild(st);pend=null;updateTotals();stick(true)}
+     else if(m.ui==="note")add("sys",esc(m.content));
      else if(m.ui==="run"&&!m.label.startsWith("browser:")){const n=runNote(m.label,m.ok);
       if(m.tail){const pre=document.createElement("pre");pre.textContent=m.tail;n.querySelector(".body").appendChild(pre)}}}
     else if(ev.t==="acting"){const s=card(ev.idx,ev.k);if(s){s.parentElement.querySelectorAll("button").forEach(b=>b.remove());s.textContent="Running…";s.className="st"}}
     else if(ev.t==="live")showLive(ev.r);
     else if(ev.t==="files")loadFiles();
+    else if(ev.t==="sheet")SHEETROW=null;
     else if(ev.t==="preview")loadFiles().then(()=>{const f=FILES.find(x=>x.path===ev.path);if(f)preview(f)});
     else if(ev.t==="note")add("sys",esc(ev.text));
     else if(ev.t==="error"){drop();add("err","No answer: "+esc(ev.error)+". Try again.")}}}}
  catch(e){drop();add("err","Lost the live view: "+esc(e.message)+". The chat keeps running on the server; reload to reattach.")}
- following=busy=false;$("#send").disabled=false;
+ following=busy=false;$("#send").disabled=false;document.body.classList.remove("busy-auto");SHEETROW=null;
  const keep=log.scrollTop;await openSession(sid,true);log.scrollTop=keep;stick(true);loadSessions();$("#q").focus()}
+$("#stop").onclick=async()=>{$("#stop").disabled=true;try{await post("/turn",{sid,op:"stop"})}catch(e){add("err",esc(e.message))}
+ setTimeout(()=>$("#stop").disabled=false,1500)};
+{const n=$("#nerd"),on=v=>{document.body.classList.toggle("nerd",v);n.setAttribute("aria-pressed",v);localStorage.setItem("jr-nerd",v?"1":"")};
+ on(!!localStorage.getItem("jr-nerd"));n.onclick=()=>on(!document.body.classList.contains("nerd"))}
 async function ask(q){if(busy||!q.trim())return;$("#chips").hidden=true;
  if(!sid){sid=new Date().toISOString().replace(/\D/g,"").slice(0,14)+"-"+Math.random().toString(36).slice(2,6);history.replaceState(null,"","?s="+sid)}
  add("me",inline(q).replace(/\n/g,"<br>"));stick(true);
