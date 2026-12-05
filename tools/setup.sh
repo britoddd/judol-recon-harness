@@ -28,7 +28,7 @@ else
   cp secrets.env.example secrets.env && ok "created secrets.env from secrets.env.example"
 fi
 chmod 600 secrets.env && ok "secrets.env readable by you only"
-grep -q '^NETRA_API_KEY=.\+' secrets.env && ok "NETRA_API_KEY is filled" \
+grep -q '^NETRA_API_KEY=[^[:space:]]' secrets.env && ok "NETRA_API_KEY is filled" \
   || warn "NETRA_API_KEY is empty: open secrets.env in your editor and paste the team key (README, step 5)"
 git check-ignore -q secrets.env && ok "secrets.env is ignored by git" || fail "secrets.env is NOT in .gitignore: do not commit"
 
