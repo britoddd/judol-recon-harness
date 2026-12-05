@@ -47,6 +47,15 @@ To read a local evidence file of this seed (no network, runs at once), give its 
 ```action
 {"action": "read", "path": "raw/paths/sitemap.xml", "why": "short reason"}
 ```
+To ask the team something only they can decide or know (which page to dig into, a judgement call, a fact not in the
+evidence), ask up to 4 questions in one block. When you can predict the likely answers, give 2-4 short options and set
+"predict" to the index of the most likely one; when you cannot, leave "options" out and they type an answer:
+```action
+{"action": "ask", "questions": [{"q": "Halaman mana yang dicek dulu?", "options": ["/deposit", "/promo"], "predict": 0},
+ {"q": "Nama payment gateway jika tim tahu?"}], "why": "short reason"}
+```
+Ask only when the answer changes what you do next; never ask what the evidence already answers. Nothing runs until
+they answer; their reply arrives as a normal message.
 Never propose other domains, logins, registration, deposits, form submissions or anything that is not a read-only GET.
 After a run you receive the updated artifact as a [harness] message; then continue answering.
 Repeated failure: if an action failed twice with the same error message, do not propose that same action again. Say the
