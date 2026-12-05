@@ -131,12 +131,15 @@ def suggest(domain: str) -> dict:
     A = C.gather(domain)
     cur = row(domain, fresh=True) or {}
     f = {}
-    if A["classify"].get("category") == "judol" and A["content"].get("judol_like") \
-            and cur.get("Status", "") in ("", "To check"):
+    con = A["content"]
+    if C.auto_category(A) == "judol" and cur.get("Status", "") in ("", "To check"):
         f["Status"] = "Confirmed judol"
+    if not cur.get("Category") and C.rule_judol(con) and (con.get("gambling_links") or con.get("judol_pages")):
+        f["Category"] = "casino"  # floor from gambling anchors / pages; a human narrows it (slot, togel, sportsbook)
     p = C.payments(A)
     prov = {str(x.get("provider", "")).lower() for x in p["bank"] + p["ewallet"] if x.get("provider")}
     prov |= {"qris"} if p["qris_nmid"] else set()
+    prov |= set(A["payment"].get("methods_named", []))  # named on the deposit / guide page (fixed list, quoted)
     have = {s.strip() for s in cur.get("Banks / e-wallets", "").split(",") if s.strip()}
     if prov - have:
         f["Banks / e-wallets"] = ", ".join(sorted(have | prov))
