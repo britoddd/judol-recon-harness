@@ -1,12 +1,17 @@
 """The only HTTP path to a target. GET/HEAD only, every request logged, dry-run aware."""
 import json
+import os
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx
 
-UA = "Hackathon303-JudolRecon/1.0 (read-only OSINT research; IMPHNEN Hackathon 303)"
+# Still clearly identifies the harness; the Mozilla/compatible prefix keeps naive "non-browser" filters from 403/429-ing it.
+UA = "Mozilla/5.0 (compatible; Hackathon303-JudolRecon/1.0; read-only OSINT research; IMPHNEN Hackathon 303)"
+DELAY = float(os.environ.get("HARNESS_DELAY", "1.5"))  # seconds between requests to the same host
+RETRIES_429 = 3
 ALLOWED = ("GET", "HEAD")
 
 
@@ -30,6 +35,7 @@ class Resp:
 class Net:
     def __init__(self, log_path: Path, dry_run: bool = False, timeout: float = 20):
         self.log_path, self.dry_run = log_path, dry_run
+        self._last: dict[str, float] = {}
         # verify=False: judol sites often run broken TLS; we only read. TLS facts come from the tls stage.
         self.client = httpx.Client(
             headers={"User-Agent": UA}, timeout=timeout, follow_redirects=True, verify=False,
@@ -54,6 +60,25 @@ class Net:
         if self.dry_run:
             print(f"[dry-run] {method} {url}")
             return None
+        for attempt in range(RETRIES_429 + 1):
+            self._pace(url)
+            r = self._send(method, url, max_bytes, **kw)
+            if r is None or r.status != 429 or attempt == RETRIES_429:
+                return r
+            ra = r.headers.get("retry-after", "")
+            wait = min(int(ra), 60) if ra.isdigit() else (5, 15, 30)[attempt]
+            print(f"   429 from {url}; waiting {wait}s (attempt {attempt + 1}/{RETRIES_429})")
+            time.sleep(wait)
+
+    def _pace(self, url):
+        """Polite pacing per host: a burst of requests is what gets rate-limited, not the GETs themselves."""
+        host = httpx.URL(url).host
+        gap = DELAY - (time.time() - self._last.get(host, 0))
+        if gap > 0:
+            time.sleep(gap)
+        self._last[host] = time.time()
+
+    def _send(self, method, url, max_bytes, **kw):
         try:
             with self.client.stream(method, url, **kw) as r:
                 body = b""

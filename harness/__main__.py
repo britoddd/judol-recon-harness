@@ -4,7 +4,7 @@ import json
 import sys
 from datetime import datetime, timezone
 
-from . import dashboard, dossier, hunt, report, vault
+from . import chat, dashboard, dossier, hunt, report, vault
 from .net import Net
 from .parsers import normalize_domain
 from .stages import RECON, Ctx, run_stage
@@ -34,7 +34,7 @@ def load_input(path, domain):
 
 def main():
     ap = argparse.ArgumentParser(prog="harness")
-    ap.add_argument("cmd", choices=["hunt", "recon", "cluster", "claims", "dossier", "report-draft", "dashboard", "all"])
+    ap.add_argument("cmd", choices=["hunt", "chat", "recon", "cluster", "claims", "dossier", "report-draft", "dashboard", "all"])
     ap.add_argument("--input", default="input.json")
     ap.add_argument("--domain")
     ap.add_argument("--dry-run", action="store_true", help="print planned requests, send nothing")
@@ -53,6 +53,9 @@ def main():
         return
     inp = load_input(a.input, a.domain)
     d = inp["seed_domain"]
+    if a.cmd == "chat":
+        chat.run(d)
+        return
     ctx = Ctx(d, inp, Net(vault.ddir(d) / "requests.log", a.dry_run), a.dry_run, a.approve)
 
     if a.cmd in ("recon", "all"):

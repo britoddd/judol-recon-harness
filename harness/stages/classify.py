@@ -24,6 +24,9 @@ def run(ctx):
         return {}
     if not model.available():
         return {"skipped": "NETRA_API_KEY not set"}
+    status = ((ctx.load("liveness").get("get")) or {}).get("status")
+    if status is None or status >= 400:  # an error page (429, 403, 5xx) says nothing about the site
+        return {"skipped": f"home page returned HTTP {status}; re-run recon when the site serves content"}
     home, dep = redact(visible_text(home_raw))[:6000], redact(visible_text(dep_raw))[:4000]
     if not home:
         return {"skipped": "no home page text"}

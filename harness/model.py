@@ -15,7 +15,8 @@ def available() -> bool:
     return bool(os.environ.get("NETRA_API_KEY"))
 
 
-def ask_json(system: str, user: str, retries: int = 6) -> dict | None:
+def chat(messages: list[dict], retries: int = 6) -> str | None:
+    """One completion. Paced to 30 RPM; 429 and 5xx are retried, not errors."""
     global _last
     if not available():
         return None
@@ -26,21 +27,21 @@ def ask_json(system: str, user: str, retries: int = 6) -> dict | None:
         time.sleep(max(0.0, _MIN_GAP - (time.time() - _last)))
         _last = time.time()
         try:
-            r = client.chat.completions.create(
-                model=MODEL, temperature=0,
-                messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
-            )
+            r = client.chat.completions.create(model=MODEL, temperature=0, messages=messages)
+            return r.choices[0].message.content or ""
         except RateLimitError:  # 429 is back-pressure, not failure
             time.sleep(10 * (attempt + 1))
-            continue
         except APIStatusError as e:
-            if e.status_code >= 500:
-                time.sleep(5 * (attempt + 1))
-                continue
-            raise
-        m = re.search(r"\{.*\}", r.choices[0].message.content or "", re.S)
-        try:
-            return json.loads(m.group(0)) if m else None
-        except json.JSONDecodeError:
-            return None
+            if e.status_code < 500:
+                raise
+            time.sleep(5 * (attempt + 1))
     return None
+
+
+def ask_json(system: str, user: str) -> dict | None:
+    out = chat([{"role": "system", "content": system}, {"role": "user", "content": user}])
+    m = re.search(r"\{.*\}", out or "", re.S)
+    try:
+        return json.loads(m.group(0)) if m else None
+    except json.JSONDecodeError:
+        return None
