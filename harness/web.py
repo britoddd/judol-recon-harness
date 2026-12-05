@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import chat, dossier, inputs, live, model, vault, webpages
+from . import chat, dossier, inputs, live, model, turns, vault, webpages
 from . import claims as C
 from .net import utcnow
 from .parsers import normalize_domain, redact
@@ -178,11 +178,13 @@ def session_op(seed: str, body: dict) -> tuple[int, dict]:
     if not SID.match(sid):
         return 400, {"error": "bad session id"}
     f = vault.ddir(seed) / "chats" / f"{sid}.json"
+    if body.get("op") == "load":
+        return (200, {**json.loads(f.read_text(encoding="utf-8")), "running": turns.running(seed, sid)})             if f.is_file() else (404, {"error": "no such session"})
+    if turns.running(seed, sid):  # the server is writing this chat; the page must not overwrite it
+        return 409, {"error": "this chat is still working; wait for it to finish"}
     if body.get("op") == "delete":
         f.unlink(missing_ok=True)
         return 200, {"ok": True}
-    if body.get("op") == "load":
-        return (200, json.loads(f.read_text(encoding="utf-8"))) if f.is_file() else (404, {"error": "no such session"})
     msgs = [m for m in body.get("messages", []) if isinstance(m, dict) and m.get("role") in ("user", "assistant")
             and isinstance(m.get("content"), str)]
     f.parent.mkdir(exist_ok=True)
@@ -245,6 +247,9 @@ class H(BaseHTTPRequestHandler):
                     qs = parse_qs(urlparse(self.path).query)
                     pv = preview(s, qs.get("path", [""])[0], raw=qs.get("raw") == ["1"])
                     return self._json(200, pv) if pv else self._json(404, {"error": "file not found"})
+                if parts[2] == "turn":
+                    qs = parse_qs(urlparse(self.path).query)
+                    return self._follow_turn(s, qs.get("sid", [""])[0], int((qs.get("from") or ["0"])[0] or 0))
                 if parts[2] == "dossier":
                     try:
                         return self._json(200, dossier_info(s))
@@ -299,6 +304,20 @@ class H(BaseHTTPRequestHandler):
             return self._json(409, {"error": err}) if err else self._json(200, {"ok": True})
         if parts[2] == "sessions":
             return self._json(*session_op(s, body))
+        if parts[2] == "turn":
+            sid, auto = str(body.get("sid", "")), bool(body.get("auto"))
+            if not turns.SID.match(sid):
+                return self._json(400, {"error": "bad session id"})
+            if not model.available():
+                return self._json(503, {"error": "NETRA_API_KEY is not set"})
+            op = body.get("op")
+            if op == "ask" and isinstance(body.get("text"), str) and body["text"].strip():
+                err = turns.ask(s, sid, body["text"].strip()[:20000], auto)
+            elif op in ("run", "skip") and isinstance(body.get("idx"), int) and isinstance(body.get("k"), int):
+                err = turns.decide(s, sid, body["idx"], body["k"], op, auto)
+            else:
+                return self._json(400, {"error": "bad turn request"})
+            return self._json(409, {"error": err}) if err else self._json(200, {"ok": True})
         if parts[2] == "save-file":
             err = save_output(s, str(body.get("path", "")), str(body.get("text", "")))
             return self._json(400, {"error": err}) if err else self._json(200, {"ok": True})
@@ -311,53 +330,21 @@ class H(BaseHTTPRequestHandler):
         if parts[2] == "load":
             text = chat.load_file(s, str(body.get("path", "")))
             return self._json(200, {"text": text}) if text is not None else self._json(404, {"error": "file not found"})
-        if parts[2] == "chat":
-            if not model.available():
-                return self._json(503, {"error": "NETRA_API_KEY is not set"})
-            hist = [{"role": m["role"], "content": m["content"]} for m in body.get("messages", [])  # only what the API accepts
-                    if isinstance(m, dict) and m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)]
-            if not hist or hist[-1]["role"] != "user":
-                return self._json(400, {"error": "last message must be from the user"})
-            if body.get("stream"):
-                return self._stream_chat(s, hist)
-            try:
-                a = model.chat(chat.context(s, actions=True) + hist[-40:])
-            except Exception as e:
-                return self._json(502, {"error": f"{type(e).__name__}: {str(e)[:200]}"})
-            if a is None:
-                return self._json(503, {"error": "rate limited or network error"})
-            chat.log_turn(s, hist[-1]["content"], a)
-            return self._json(200, {"answer": a})
         self._json(404, {"error": "not found"})
 
-    def _stream_chat(self, seed, hist):
-        """NDJSON stream: wait (rate limit), delta (text), done (answer + token stats) or error. HTTP/1.0: ends on close."""
+    def _follow_turn(self, seed, sid, start):
+        """NDJSON: replay the chat's current turn from event `start`, then follow it live until it ends."""
         self.send_response(200)
         self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Accel-Buffering", "no")
         self.end_headers()
-
-        def emit(obj):
-            self.wfile.write((json.dumps(obj, ensure_ascii=False) + chr(10)).encode("utf-8"))
-            self.wfile.flush()
-
-        parts, usage = [], {}
+        t = turns.TURNS.get((seed, sid))
         try:
-            for kind, val in model.stream(chat.context(seed, actions=True) + hist[-40:],
-                                          on_wait=lambda w: emit({"t": "wait", "seconds": round(w, 1), "rpm": model.RPM})):
-                if kind == "delta":
-                    parts.append(val)
-                    emit({"t": "delta", "d": val})
-                else:
-                    usage = val
-        except (BrokenPipeError, ConnectionResetError):
-            return
-        except Exception as e:
-            return emit({"t": "error", "error": f"{type(e).__name__}: {str(e)[:200]}"})
-        answer = "".join(parts)
-        chat.log_turn(seed, hist[-1]["content"], answer)
-        emit({"t": "done", "answer": answer, "usage": usage})
+            for ev in (t.follow(max(0, start)) if t else [{"t": "end"}]):
+                self.wfile.write((json.dumps(ev, ensure_ascii=False, default=str) + chr(10)).encode("utf-8"))
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass  # the watcher left; the turn keeps running
 
     def log_message(self, fmt, *args):
         pass

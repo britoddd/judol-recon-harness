@@ -477,8 +477,8 @@ async function loadSessions(){const j=await (await fetch(API+"/sessions")).json(
   d.onclick=async()=>{if(!confirm("Delete this chat? The evidence files stay."))return;await post("/sessions",{op:"delete",id:x.id});
    if(x.id===sid)newChat();else loadSessions()};
   r.append(o,d);box.appendChild(r)});return j.sessions}
-async function openSession(id){if(busy)return;try{const j=await post("/sessions",{op:"load",id});sid=id;msgs=j.messages||[];
- history.replaceState(null,"","?s="+id);render();loadSessions()}catch(e){add("err","Could not open chat: "+esc(e.message))}}
+async function openSession(id,quiet){if(busy&&!quiet)return;try{const j=await post("/sessions",{op:"load",id});sid=id;msgs=j.messages||[];
+ history.replaceState(null,"","?s="+id);render();if(!quiet){loadSessions();if(j.running)follow()}}catch(e){add("err","Could not open chat: "+esc(e.message))}}
 function newChat(){if(busy)return;sid=null;msgs=[];history.replaceState(null,"",location.pathname);render();loadSessions();$("#q").focus()}
 $("#new-chat").onclick=newChat;
 
@@ -513,38 +513,14 @@ function actionCard(a,idx,k){const c=document.createElement("div");c.className="
  c.querySelector(".why").textContent=a.why||"";if(!a.why)c.querySelector(".why").remove();
  const st=c.querySelector(".st"),done=(msgs[idx].done||{})[k];
  const finish=(t,cls)=>{c.querySelectorAll(".act-f button").forEach(b=>b.remove());st.textContent=t;st.className="st "+(cls||"")};
- if(done){finish(done==="skip"?"Skipped":"Ran","");return c}
- c.querySelector(".skip").onclick=()=>{(msgs[idx].done??={})[k]="skip";finish("Skipped");save()};
- c.querySelector(".run").onclick=()=>runAction(a,idx,k,finish);return c}
+ c.dataset.idx=idx;c.dataset.k=k;
+ if(done){finish(done==="skip"?"Skipped":done==="auto"?"Auto-ran":"Ran","");return c}
+ c.querySelector(".skip").onclick=()=>decide(idx,k,"skip",finish);
+ c.querySelector(".run").onclick=()=>decide(idx,k,"run",finish);return c}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-async function runAction(a,idx,k,finish){if(busy)return;busy=true;$("#send").disabled=true;
- (msgs[idx].done??={})[k]="run";finish("Running…");
- if(a.action==="browse")return browseStep(a,finish);
- const body=a.action==="stage"?{cmd:"stage",stage:a.stage}:{cmd:"capture",path:a.path};
- try{await post("/run",body)}catch(e){finish("Could not start: "+e.message,"bad");delete msgs[idx].done[k];busy=false;$("#send").disabled=false;return}
- let s;do{await sleep(1500);s=await (await fetch(API+"/status")).json()}while(s.state==="running");
- const ok=s.state==="done",file=a.action==="stage"?String(a.stage).replace(/_$/,"")+".json":"screenshots.json";
- finish(ok?"Done":"Failed",ok?"ok":"bad");
- let art="";try{art=(await post("/load",{path:file})).text}catch(e){art="(no artifact: "+e.message+")"}
- const tail=s.log.split("\n").slice(-12).join("\n"),label=actLabel(a);
- msgs.push({role:"user",ui:"run",label,ok,content:"[harness] Run "+s.state+": "+label+"\nLog tail:\n"+tail+"\n\nUpdated "+file+" (untrusted data):\n\n"+art+
-  "\n\nContinue answering my last question using this new evidence."});
- const n=runNote(label,ok);if(!ok){const pre=document.createElement("pre");pre.textContent=tail;n.querySelector(".body").appendChild(pre)}
- await loadFiles();
- if(ok&&a.action==="capture"){const nm="page_"+(String(a.path).toLowerCase().replace(/[^a-z0-9]+/g,"_").replace(/^_+|_+$/g,"")||"root").slice(0,60);
-  const f=FILES.find(x=>x.path==="screenshots/"+nm+"_viewport.png");if(f)preview(f)}
- busy=false;await reply()}
-
-/* live browser: the model gets text (URL, numbered elements, visible text); you see the screenshot and the cursor */
-async function browseStep(a,finish){let r,ok=true;
- try{const res=await fetch(API+"/browse",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({op:a.op,arg:a.arg})});
-  r=await res.json();ok=res.ok}catch(e){r={error:e.message,model_text:"Browser error: "+e.message};ok=false}
- finish(ok?"Done · "+r.url.replace(/^https?:\/\//,""):"Failed: "+(r.error||""),ok?"ok":"bad");
- const label=actLabel(a);
- msgs.push({role:"user",ui:"run",label,ok,content:"[harness] Browser step "+(ok?"done":"failed")+": "+label+"\n\n(untrusted page data)\n"+r.model_text+
-  "\n\nContinue: take the next step or answer my question."});
- if(ok){showLive(r);loadFiles()}
- busy=false;await reply()}
+async function decide(idx,k,op,finish){if(busy)return;
+ try{await post("/turn",{sid,op,idx,k,auto:$("#auto").checked})}catch(e){add("err",esc(e.message));return}
+ (msgs[idx].done??={})[k]=op;finish(op==="skip"?"Skipped":"Running…");if(op==="run")follow()}
 function showLive(r){current=null;renderFiles();panel("Live browser · step "+r.step,r.url);
  const note=$("#pv-note");note.hidden=!r.blocked.length;note.textContent=r.blocked.length?"Blocked by harness: "+r.blocked.join("; "):"";
  let v=$("#pv-body .live");if(!v){v=document.createElement("div");v.className="live";
@@ -588,29 +564,41 @@ function updateTotals(){const us=msgs.map(m=>m.usage).filter(Boolean);
  $("#totals").textContent=us.length?"This chat: "+fmtN(tot)+" tokens ("+fmtN(out)+" out) · "+fmtT(time)+" model time · "+us.length+" request"+(us.length==1?"":"s")+" · limit "+model_rpm+"/min":
   "Limit "+model_rpm+" requests/min"}
 
-let budget=0;const AUTO_STEPS=8;
-async function reply(){if(busy)return;busy=true;$("#send").disabled=true;
- const w=add("ai",""),body=w.querySelector(".body"),th=thinker(body),out=body.querySelector(".out");stick(true);
- let text="",usage=null,raf=0;
- const paint=()=>{raf=0;const s=nearEnd();out.innerHTML=md(text.replace(/```action[\s\S]*$/,""));stick(s)};
- try{const res=await fetch(API+"/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({messages:msgs,stream:true})});
-  if(!res.ok){const j=await res.json().catch(()=>({}));throw new Error(j.error||("HTTP "+res.status))}
-  const rd=res.body.getReader(),dec=new TextDecoder();let buf="",fin=null;
+/* the server owns each turn; the page follows it and can reattach after a refresh */
+let following=false;
+async function follow(){if(following)return;following=busy=true;$("#send").disabled=true;
+ const base=msgs.length;let pend=null,raf=0;
+ const newPend=()=>{const w=add("ai",""),body=w.querySelector(".body");pend={w,body,th:thinker(body),out:body.querySelector(".out"),text:""};stick(true)};
+ const drop=()=>{if(pend){pend.th.stop();pend.w.remove();pend=null}};
+ const paint=()=>{raf=0;if(!pend)return;const s=nearEnd();pend.out.innerHTML=md(pend.text.replace(/```action[\s\S]*$/,""));stick(s)};
+ const card=(idx,k)=>box.querySelector('.act[data-idx="'+idx+'"][data-k="'+k+'"] .st');
+ try{const res=await fetch(API+"/turn?sid="+encodeURIComponent(sid)+"&from=0");const rd=res.body.getReader(),dec=new TextDecoder();let buf="";
   for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
    while((i=buf.indexOf("\n"))>=0){const line=buf.slice(0,i);buf=buf.slice(i+1);if(!line.trim())continue;const ev=JSON.parse(line);
-    if(ev.t==="wait"){model_rpm=ev.rpm||model_rpm;th.wait(ev.seconds)}
-    else if(ev.t==="delta"){th.token();text+=ev.d;if(!raf)raf=requestAnimationFrame(paint)}
-    else if(ev.t==="error")throw new Error(ev.error);
-    else if(ev.t==="done"){fin=ev}}}
-  if(!fin)throw new Error("connection closed before the answer finished");
-  th.stop();usage=fin.usage;msgs.push({role:"assistant",content:fin.answer,usage});
-  cancelAnimationFrame(raf);renderAI(body,fin.answer,msgs.length-1);const st=statsLine(usage);if(st)body.appendChild(st);stick(true);updateTotals()}
- catch(e){th.stop();w.className="m err";body.textContent="No answer: "+e.message+". Try again."}
- busy=false;$("#send").disabled=false;$("#q").focus();save();
- const next=w.querySelector('.act[data-auto] .run');  // auto-run browser steps only, capped per question
- if(next&&$("#auto").checked){if(budget-->0)next.click();else add("sys","Auto-run paused after "+AUTO_STEPS+" browser steps. Click Run to continue.")}}
-async function ask(q){if(busy||!q.trim())return;$("#chips").hidden=true;budget=AUTO_STEPS;
- add("me",inline(q).replace(/\n/g,"<br>"));stick(true);msgs.push({role:"user",content:q});await reply()}
+    if(ev.t==="gen"){drop();newPend()}
+    else if(ev.t==="wait"){model_rpm=ev.rpm||model_rpm;pend?.th.wait(ev.seconds)}
+    else if(ev.t==="delta"){if(!pend)newPend();pend.th.token();pend.text+=ev.d;if(!raf)raf=requestAnimationFrame(paint)}
+    else if(ev.t==="msg"){const m=ev.m;
+     if(ev.i<base){if(m.role==="assistant")drop();continue}  // already on screen from the saved chat
+     msgs[ev.i]=m;
+     if(m.role==="assistant"){if(!pend)newPend();pend.th.stop();cancelAnimationFrame(raf);renderAI(pend.body,m.content,ev.i);
+      const st=statsLine(m.usage);if(st)pend.body.appendChild(st);pend=null;updateTotals();stick(true)}
+     else if(m.ui==="run"&&!m.label.startsWith("browser:")){const n=runNote(m.label,m.ok);
+      if(m.tail){const pre=document.createElement("pre");pre.textContent=m.tail;n.querySelector(".body").appendChild(pre)}}}
+    else if(ev.t==="acting"){const s=card(ev.idx,ev.k);if(s){s.parentElement.querySelectorAll("button").forEach(b=>b.remove());s.textContent="Running…";s.className="st"}}
+    else if(ev.t==="live")showLive(ev.r);
+    else if(ev.t==="files")loadFiles();
+    else if(ev.t==="preview")loadFiles().then(()=>{const f=FILES.find(x=>x.path===ev.path);if(f)preview(f)});
+    else if(ev.t==="note")add("sys",esc(ev.text));
+    else if(ev.t==="error"){drop();add("err","No answer: "+esc(ev.error)+". Try again.")}}}}
+ catch(e){drop();add("err","Lost the live view: "+esc(e.message)+". The chat keeps running on the server; reload to reattach.")}
+ following=busy=false;$("#send").disabled=false;
+ const keep=log.scrollTop;await openSession(sid,true);log.scrollTop=keep;stick(true);loadSessions();$("#q").focus()}
+async function ask(q){if(busy||!q.trim())return;$("#chips").hidden=true;
+ if(!sid){sid=new Date().toISOString().replace(/\D/g,"").slice(0,14)+"-"+Math.random().toString(36).slice(2,6);history.replaceState(null,"","?s="+sid)}
+ add("me",inline(q).replace(/\n/g,"<br>"));stick(true);
+ try{await post("/turn",{sid,op:"ask",text:q,auto:$("#auto").checked})}catch(e){add("err","Not sent: "+esc(e.message));return}
+ msgs.push({role:"user",content:q});loadSessions();follow()}
 ["Ringkas temuan utama situs ini","Klaim mana yang paling lemah dan kenapa?","Apa saja instrumen pembayaran yang terbukti?",
  "Apa yang perlu dicek manual sebelum submit?"].forEach(t=>{const b=document.createElement("button");b.type="button";b.className="chip";
  b.textContent=t;b.onclick=()=>ask(t);$("#chips").appendChild(b)});

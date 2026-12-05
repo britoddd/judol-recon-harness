@@ -1,0 +1,221 @@
+"""Server-owned chat turns. A refresh or a closed tab never loses a question, an answer or an agent step:
+the question is saved before generation starts, each finished message is written to the session file at once,
+and run results / browser steps are fed back to the model here, not in the browser.
+The page only watches: GET /turn replays the running turn's events, then follows it live."""
+import json
+import re
+import threading
+import time
+
+from . import chat, live, model, vault
+from .net import utcnow
+
+ACTION_RE = re.compile(r"```action[^\n]*\n(.*?)```", re.S)
+AUTO_STEPS = 8  # auto-run browser steps per question
+SID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+TURNS: dict[tuple, "Turn"] = {}
+_lock = threading.Lock()
+
+
+def path(seed, sid):
+    return vault.ddir(seed) / "chats" / f"{sid}.json"
+
+
+def load(seed, sid) -> dict:
+    p = path(seed, sid)
+    return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {"id": sid, "title": "", "messages": []}
+
+
+def save(seed, sid, sess):
+    sess.update(id=sid, updated=utcnow(), model=model.AI_USED)
+    p = path(seed, sid)
+    p.parent.mkdir(exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(sess, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(p)  # atomic: a reader never sees half a file
+
+
+def actions(text: str) -> list:
+    """Action blocks in order; index k matches the card index the page renders (invalid blocks keep their slot)."""
+    out = []
+    for m in ACTION_RE.finditer(text or ""):
+        try:
+            a = json.loads(m.group(1))
+        except ValueError:
+            a = None
+        out.append(a if isinstance(a, dict) and a.get("action") in ("stage", "capture", "browse") else None)
+    return out
+
+
+def label(a: dict, seed: str) -> str:
+    if a["action"] == "stage":
+        return f"stage {a.get('stage')}"
+    if a["action"] == "capture":
+        return f"capture https://{seed}{a.get('path')}"
+    return f"browser: {a.get('op')}" + (f" {a.get('arg')}" if a.get("arg") not in (None, "") else "")
+
+
+def running(seed, sid) -> bool:
+    t = TURNS.get((seed, sid))
+    return bool(t and t.running)
+
+
+class Turn:
+    def __init__(self, seed, sid, auto):
+        self.seed, self.sid, self.auto, self.budget = seed, sid, bool(auto), AUTO_STEPS
+        self.events: list[dict] = []
+        self.cv = threading.Condition()
+        self.running = True
+
+    # ---- events for watchers ----
+    def emit(self, **ev):
+        with self.cv:
+            self.events.append(ev)
+            self.cv.notify_all()
+
+    def follow(self, start=0):
+        """Every event from `start`, then live ones until the turn ends. Pings keep idle connections honest."""
+        i = start
+        while True:
+            with self.cv:
+                if i >= len(self.events) and self.running:
+                    self.cv.wait(15)
+                batch, i, alive = self.events[i:], len(self.events), self.running
+            yield from batch or ([{"t": "ping"}] if alive else [])
+            if not alive and i >= len(self.events):
+                return
+
+    # ---- session edits (the file is the source of truth) ----
+    def add(self, m: dict) -> int:
+        sess = load(self.seed, self.sid)
+        sess["messages"].append(m)
+        if not sess.get("title") and m["role"] == "user" and not m.get("ui"):
+            sess["title"] = " ".join(m["content"].split())[:80]
+        save(self.seed, self.sid, sess)
+        i = len(sess["messages"]) - 1
+        self.emit(t="msg", i=i, m=m)
+        return i
+
+    def mark(self, idx: int, k: int, how: str):
+        sess = load(self.seed, self.sid)
+        sess["messages"][idx].setdefault("done", {})[str(k)] = how
+        save(self.seed, self.sid, sess)
+
+    # ---- work ----
+    def generate(self) -> tuple[int, str]:
+        msgs = load(self.seed, self.sid)["messages"]
+        hist = [{"role": m["role"], "content": m["content"]} for m in msgs
+                if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)]
+        self.emit(t="gen")
+        parts, usage = [], {}
+        for kind, val in model.stream(chat.context(self.seed, actions=True) + hist[-40:],
+                                      on_wait=lambda w: self.emit(t="wait", seconds=round(w, 1), rpm=model.RPM)):
+            if kind == "delta":
+                parts.append(val)
+                self.emit(t="delta", d=val)
+            else:
+                usage = val
+        answer = "".join(parts)
+        chat.log_turn(self.seed, next((m["content"] for m in reversed(hist) if m["role"] == "user"), ""), answer)
+        return self.add({"role": "assistant", "content": answer, "usage": usage}), answer
+
+    def converse(self):
+        """Answer; with auto-run on, keep taking browser steps (never stage runs or captures) up to the budget."""
+        while True:
+            idx, answer = self.generate()
+            acts = actions(answer)
+            k = next((k for k, a in enumerate(acts) if a and a["action"] == "browse"), None)
+            if k is None or not self.auto:
+                return
+            if self.budget <= 0:
+                self.emit(t="note", text=f"Auto-run paused after {AUTO_STEPS} browser steps. Click Run to continue.")
+                return
+            self.budget -= 1
+            self.act(idx, k, acts[k], "auto")
+
+    def act(self, idx: int, k: int, a: dict, how: str):
+        from . import web  # late import: web imports this module
+        self.mark(idx, k, how)
+        self.emit(t="acting", idx=idx, k=k)
+        lab = label(a, self.seed)
+        if a["action"] == "browse":
+            r = live.step(self.seed, str(a.get("op", "")), a.get("arg"))
+            ok = not r.get("error")
+            if ok:
+                self.emit(t="live", r={x: r[x] for x in ("step", "url", "title", "shot", "cursor", "viewport", "blocked")})
+                self.emit(t="files")
+            body = (f"[harness] Browser step {'done' if ok else 'failed'}: {lab}\n\n(untrusted page data)\n{live.for_model(r)}"
+                    "\n\nContinue: take the next step or answer my question.")
+            self.add({"role": "user", "ui": "run", "label": lab, "ok": ok, "url": r.get("url"), "content": body})
+            return
+        req = {"cmd": "stage", "stage": a.get("stage")} if a["action"] == "stage" else {"cmd": "capture", "path": a.get("path")}
+        err = web.start_run(self.seed, req)
+        if err:
+            self.add({"role": "user", "ui": "run", "label": lab, "ok": False,
+                      "content": f"[harness] Run could not start: {lab}: {err}\n\nTell me what happened."})
+            return
+        while web.state(self.seed)["state"] == "running":
+            time.sleep(1.5)
+        st = web.status(self.seed)
+        ok = st["state"] == "done"
+        f = str(a.get("stage", "")).rstrip("_") + ".json" if a["action"] == "stage" else "screenshots.json"
+        art = chat.load_file(self.seed, f) or "(no artifact)"
+        tail = "\n".join(st["log"].splitlines()[-12:])
+        self.emit(t="files")
+        if ok and a["action"] == "capture":
+            from .stages.screenshots import capture_name
+            self.emit(t="preview", path=f"screenshots/{capture_name(str(a.get('path')))}_viewport.png")
+        self.add({"role": "user", "ui": "run", "label": lab, "ok": ok, "tail": tail if not ok else "",
+                  "content": f"[harness] Run {st['state']}: {lab}\nLog tail:\n{tail}\n\nUpdated {f} (untrusted data):\n\n{art}"
+                             "\n\nContinue answering my last question using this new evidence."})
+
+
+def start(seed, sid, auto, job) -> str | None:
+    """Run job(turn) on a background thread. One turn per chat at a time."""
+    key = (seed, sid)
+    with _lock:
+        if running(seed, sid):
+            return "this chat is still working; wait for it to finish"
+        t = TURNS[key] = Turn(seed, sid, auto)
+
+    def run():
+        try:
+            job(t)
+        except Exception as e:
+            t.emit(t="error", error=f"{type(e).__name__}: {str(e)[:200]}")
+        finally:
+            with t.cv:
+                t.events.append({"t": "end"})
+                t.running = False
+                t.cv.notify_all()
+            threading.Timer(600, lambda: TURNS.get(key) is t and TURNS.pop(key, None)).start()  # keep for late watchers
+
+    threading.Thread(target=run, daemon=True).start()
+    return None
+
+
+def ask(seed, sid, text, auto) -> str | None:
+    if running(seed, sid):
+        return "this chat is still working; wait for it to finish"
+    t0 = Turn(seed, sid, auto)  # the question is on disk before any model call
+    t0.add({"role": "user", "content": text})
+    return start(seed, sid, auto, lambda t: t.converse())
+
+
+def decide(seed, sid, idx, k, decision, auto) -> str | None:
+    if running(seed, sid):
+        return "this chat is still working; wait for it to finish"
+    sess = load(seed, sid)
+    try:
+        m = sess["messages"][idx]
+        a = actions(m["content"])[k] if m["role"] == "assistant" else None
+    except (IndexError, KeyError, TypeError):
+        a = None
+    if not a:
+        return "no such action"
+    if str(k) in (m.get("done") or {}):
+        return "already answered"
+    if decision == "skip":
+        Turn(seed, sid, auto).mark(idx, k, "skip")
+        return None
+    return start(seed, sid, auto, lambda t: (t.act(idx, k, a, "run"), t.converse()))
