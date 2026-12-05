@@ -44,7 +44,7 @@ function renderPending(box,items,after){box.replaceChildren();if(!items.length){
    catch(x){say(m,x.message);ok.disabled=no.disabled=false}};ok.onclick=()=>go(1);no.onclick=()=>go(0);
   b.append(ok,no,m);li.appendChild(b);ul.appendChild(li)});box.appendChild(ul)}
 function sheetOff(box,j){if(j.enabled&&!j.error)return false;box.replaceChildren(el("p","empty",j.error?"Sheet error: "+j.error:
- "Not connected. Add SHEET_URL and SHEET_TOKEN to secrets.env (see tools/sheet_webapp.gs), then restart make serve."));return true}
+ "Not connected. Add SHEET_URL and SHEET_TOKEN to secrets.env (see tools/Code.gs), then restart make serve."));return true}
 function pill(st){const s=document.createElement("span");s.className="pill "+({running:"run",done:"done",failed:"fail"}[st]||"idle");
  s.textContent=st;return s}
 """
