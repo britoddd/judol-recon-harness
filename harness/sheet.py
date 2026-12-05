@@ -1,4 +1,4 @@
-"""Team progress sheet (Google Sheets through the Apps Script web app in tools/sheet_webapp.gs).
+"""Team progress sheet (Google Sheets through the scraper's Apps Script web app + tools/sheet_webapp.gs).
 Reading is free. Every write is a proposal with old -> new values that a human approves (web UI or a chat card);
 the web app refuses a write if a teammate changed one of those cells in the meantime.
 This talks only to the team's own sheet, never to a target."""
@@ -37,15 +37,17 @@ def _call(method: str, **kw) -> dict:
         j = r.json()
     except ValueError:
         raise RuntimeError(f"sheet answered HTTP {r.status_code}, not JSON (check the web app deployment and access)")
-    if j.get("error"):
-        raise RuntimeError(j["error"] + (": " + json.dumps(j["conflicts"], ensure_ascii=False) if j.get("conflicts") else ""))
+    if j.get("error") or j.get("ok") is False:
+        raise RuntimeError(str(j.get("error", "sheet refused")) + (": " + json.dumps(j["conflicts"], ensure_ascii=False) if j.get("conflicts") else ""))
     return j
 
 
 def rows(fresh=False) -> list[dict]:
     """All tracker rows as {column: display value}. Cached 20 s so pages and the agent don't hammer the sheet."""
     if fresh or time.time() - _cache.get("t", 0) > 20:
-        j = _call("GET", params={"token": TOKEN})
+        j = _call("GET", params={"token": TOKEN, "action": "rows"})
+        if "header" not in j:  # the scraper's doGet answered: the one-line hook in Code.gs is missing
+            raise RuntimeError("the web app did not return rows: add the harness line to doGet in Code.gs and deploy a new version")
         h = j["header"]
         _cache.update(t=time.time(), rows=[dict(zip(h, r)) for r in j["rows"] if str(r[h.index("Domain")]).strip()])
     return _cache["rows"]
@@ -77,7 +79,7 @@ def changes(domain: str, fields: dict) -> tuple[list[dict], bool]:
 
 def write(domain: str, ch: list[dict], create: bool) -> dict:
     """Apply approved changes. `old` values are sent as expectations: a teammate's newer edit wins (conflict)."""
-    j = _call("POST", content=json.dumps({"token": TOKEN, "domain": domain.strip().lower(), "create": create,
+    j = _call("POST", content=json.dumps({"token": TOKEN, "action": "update", "domain": domain.strip().lower(), "create": create,
                                           "set": {c["col"]: c["new"] for c in ch},
                                           "expect": {c["col"]: c["old"] for c in ch}}),
               headers={"Content-Type": "text/plain"})  # Apps Script reads the raw body
