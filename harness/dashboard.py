@@ -88,9 +88,11 @@ def _summary(stage: str, d: dict) -> str:
         "tls": lambda: f"{len((d.get('leaf') or {}).get('san', []))} SAN · {len(d.get('crtsh', []))} crt.sh certs",
         "favicon": lambda: f"mmh3 {d.get('mmh3')}",
         "fingerprint": lambda: " · ".join(x for x in [d.get("server"), d.get("cdn")] + d.get("tech", []) if x) or "-",
-        "content": lambda: f"{'judol signals' if d.get('judol_like') else 'weak signals'} · {len(d.get('keywords', []))} keywords",
-        "altlinks": lambda: f"{len(d.get('mirrors', []))} mirror(s)",
-        "payment": lambda: f"HTTP {d.get('status')} · path from {d.get('path_source')}",
+        "content": lambda: f"{'judol signals' if d.get('judol_like') else 'weak signals'} · {len(d.get('keywords', []))} keywords"
+                           f" · {d.get('placement', '-')} · {len(d.get('judol_pages', []))}/{len(d.get('crawl', []))} crawled judol",
+        "altlinks": lambda: f"{len(d.get('mirrors', []))} mirror(s) · {len(d.get('hreflang', []))} hreflang domain(s)",
+        "payment": lambda: f"HTTP {d.get('status')} · path from {d.get('path_source')}"
+                           f" · named: {', '.join(d.get('methods_named', [])) or '-'}",
         "trackers": lambda: f"{sum(len(v) for v in d.get('ids', {}).values())} tracker ID(s)",
         "paths": lambda: f"{sum(1 for r in d.get('results', []) if r.get('exposure'))} exposure(s) / {len(d.get('results', []))} paths",
         "nuclei": lambda: f"{len(d.get('findings', []))} finding(s)",

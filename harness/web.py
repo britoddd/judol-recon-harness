@@ -117,7 +117,7 @@ APP_DIR = Path(__file__).resolve().parent.parent
 
 
 def seeds() -> list[str]:
-    return sorted(p.name for p in vault.OUT.iterdir() if p.is_dir() and not p.name.startswith("_")) if vault.OUT.is_dir() else []
+    return vault.domains()
 
 
 def last_run(seed: str) -> dict:
