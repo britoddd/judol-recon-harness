@@ -16,6 +16,8 @@ button.subd{color:var(--green);border-color:rgba(98,192,115,.35);background:rgba
 td.est{font:500 14px var(--mono);white-space:nowrap}td.est .dim{color:var(--gray-700)}#team_est{padding-top:4px;color:var(--gray-900)}
 @media(max-width:640px){#rows td.est::before{content:"Est. ";font:12px var(--sans);color:var(--gray-700)}}
 #sf_n:empty,#sub_msg:empty{display:none}
+.v2{display:inline-block;vertical-align:middle;margin-left:6px;font:600 10px/1 var(--mono);letter-spacing:.02em;color:var(--blue,#3b82f6);
+ border:1px solid currentColor;border-radius:999px;padding:2px 5px;opacity:.85}.v2[hidden]{display:none}h1 .v2{font-size:11px}
 .btns a.dl{display:inline-flex;align-items:center;height:36px;padding:0 14px;border-radius:var(--r-sm);font:500 14px var(--sans);
  text-decoration:none;border:1px solid var(--alpha-400);background:var(--bg-100);transition:background .15s}.btns a.dl:hover{background:var(--gray-100)}
 @media(max-width:640px){table:has(#rows) thead{display:none}#rows tr{display:grid;gap:8px;padding:12px 0;border-bottom:1px solid var(--alpha-400)}
@@ -48,6 +50,8 @@ td.est{font:500 14px var(--mono);white-space:nowrap}td.est .dim{color:var(--gray
 
 JS_COMMON = r"""
 const $=s=>document.querySelector(s);
+const V2_TIP="Analysed with harness v2: follows gambling links one click down, reads payment methods from guide pages, "+
+ "tells main judol content from footer/partner inserts. Re-run recon to upgrade a site without this badge.";
 async function api(path,body){const o=body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)};
  const r=await fetch("/api"+path,o);let j={};try{j=await r.json()}catch(e){}if(!r.ok)throw new Error(j.error||("HTTP "+r.status));return j}
 function say(el,text,ok){el.textContent=text;el.className="msg "+(ok?"ok":"err")}
@@ -161,6 +165,7 @@ function renderSeeds(){const q=$("#sf_q").value.trim().toLowerCase(),f=$("#sf_st
   o=="recent"?(a,b)=>String(b.finished||b.started||"").localeCompare(String(a.finished||a.started||"")):(a,b)=>a.seed.localeCompare(b.seed));
  $("#sf_n").textContent=list.length==SEEDS.length?"":"Showing "+list.length+" of "+SEEDS.length+".";
  list.forEach(s=>{const tr=document.createElement("tr");tr.className="seedrow";const a=document.createElement("td");a.className="mono";a.textContent=s.seed;
+  if(s.v>=2){const v=el("span","v2","v2");v.title=V2_TIP;a.append(v)}
   const e=el("td","est");if(s.estimate==null){e.append(el("span","dim","—"));e.title="Not built yet"}
   else{e.append(el("b","",String(s.estimate)),el("span","dim","/20"));e.title="Estimate from claims.json: "+(s.codes.join(", ")||"no claims")}
   const b0=document.createElement("td"),b=el("div","lr");b0.appendChild(b);b.appendChild(pill(s.state));
@@ -190,7 +195,7 @@ loadRebuild();
 
 SEED = r"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Run · __SEED__</title><style>__CSS__</style><body>__TOP__<main class=wrap>
-<div class=head><div><div class=k>Edit &amp; run</div><h1 class=mono>__SEED__</h1>
+<div class=head><div><div class=k>Edit &amp; run</div><h1 class=mono>__SEED__<span class=v2 id=v2 hidden>v2</span></h1>
 <p class=sub>Fields left empty are filled automatically from the evidence. Every Run button saves the form first.</p></div><div><div class=btns id=subbox></div><div class=msg id=sub_msg style="margin-top:6px;max-width:320px"></div></div></div>
 <div class="grid g-run">
 <form class=card id=f><h2>Input for this seed</h2>
@@ -240,6 +245,7 @@ document.querySelectorAll("button[data-cmd]").forEach(b=>b.onclick=async()=>{
 let timer,subKey=null;async function poll(){clearTimeout(timer);let s;try{s=await api("/"+SEED+"/status")}catch(e){timer=setTimeout(poll,5000);return}
  const sk=JSON.stringify(s.submitted);if(sk!==subKey){subKey=sk;$("#subbox").replaceChildren(subBtn(SEED,s.submitted,j=>{
   $("#sub_msg").textContent=(j.at?"Marked submitted":"Unmarked")+" · "+j.sheet+".";poll();loadSheet()}))}
+ $("#v2").hidden=!(s.v>=2);$("#v2").title=V2_TIP;
  const L=$("#log"),atEnd=L.scrollTop+L.clientHeight>=L.scrollHeight-20;L.textContent=s.log||"No run yet.";if(atEnd)L.scrollTop=L.scrollHeight;
  $("#state").replaceChildren(pill(s.state));document.querySelectorAll("button[data-cmd]").forEach(b=>b.disabled=s.state=="running"||(b.id=="approve"&&!s.candidates.length));
  const c=$("#cands");c.replaceChildren();s.candidates.forEach(x=>{const li=document.createElement("li");li.textContent=x.domain+" ";
