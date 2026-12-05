@@ -1,7 +1,7 @@
 FROM python:3.11-slim
 ARG NUCLEI_VERSION=3.3.7
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        curl whois whatweb nmap unzip ca-certificates fonts-dejavu-core libatomic1 \
+        curl whois whatweb nmap unzip ca-certificates fonts-dejavu-core fonts-liberation libatomic1 \
     && curl -fsSL -o /tmp/n.zip https://github.com/projectdiscovery/nuclei/releases/download/v${NUCLEI_VERSION}/nuclei_${NUCLEI_VERSION}_linux_amd64.zip \
     && unzip /tmp/n.zip nuclei -d /usr/local/bin && rm /tmp/n.zip \
     && rm -rf /var/lib/apt/lists/*
