@@ -36,9 +36,11 @@ class Net:
     def __init__(self, log_path: Path, dry_run: bool = False, timeout: float = 20):
         self.log_path, self.dry_run = log_path, dry_run
         self._last: dict[str, float] = {}
+        self._limited: set[str] = set()  # hosts that kept answering 429
         # verify=False: judol sites often run broken TLS; we only read. TLS facts come from the tls stage.
         self.client = httpx.Client(
-            headers={"User-Agent": UA}, timeout=timeout, follow_redirects=True, verify=False,
+            headers={"User-Agent": UA, "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                     "Accept-Language": "id-ID,id;q=0.9,en;q=0.8"}, timeout=timeout, follow_redirects=True, verify=False,
             event_hooks={"request": [self._guard], "response": [self._log_resp]},
         )
 
@@ -60,14 +62,19 @@ class Net:
         if self.dry_run:
             print(f"[dry-run] {method} {url}")
             return None
-        for attempt in range(RETRIES_429 + 1):
+        host = httpx.URL(url).host
+        tries = 0 if host in self._limited else RETRIES_429  # host already refused after retries: one try per URL, no retry storm
+        for attempt in range(tries + 1):
             self._pace(url)
             r = self._send(method, url, max_bytes, **kw)
-            if r is None or r.status != 429 or attempt == RETRIES_429:
+            if r is None or r.status != 429:
+                return r
+            if attempt == tries:
+                self._limited.add(host)
                 return r
             ra = r.headers.get("retry-after", "")
             wait = min(int(ra), 60) if ra.isdigit() else (5, 15, 30)[attempt]
-            print(f"   429 from {url}; waiting {wait}s (attempt {attempt + 1}/{RETRIES_429})")
+            print(f"   429 from {url}; waiting {wait}s (attempt {attempt + 1}/{tries})")
             time.sleep(wait)
 
     def _pace(self, url):

@@ -8,8 +8,14 @@ KEEP = ("server", "cf-ray", "content-type", "date", "location", "x-powered-by", 
 def _summ(r):
     if r is None:
         return None
-    return {"status": r.status, "final_url": r.url, "history": r.history,
-            "headers": {k: v for k, v in r.headers.items() if k.lower() in KEEP}}
+    if r.status >= 400:  # an error/limit response: keep every header (Retry-After, cf-mitigated, x-amzn-*...) to diagnose it
+        hdr = {k: (v.split("=", 1)[0] + "=…" if k.lower() == "set-cookie" else v) for k, v in r.headers.items()}
+    else:
+        hdr = {k: v for k, v in r.headers.items() if k.lower() in KEEP}
+    out = {"status": r.status, "final_url": r.url, "history": r.history, "headers": hdr}
+    if r.status >= 400:
+        out["body_excerpt"] = " ".join(r.text.split())[:600]  # what the block page actually says
+    return out
 
 
 def run(ctx):
