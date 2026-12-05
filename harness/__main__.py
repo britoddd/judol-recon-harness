@@ -34,7 +34,20 @@ def main():
     ap.add_argument("--domains", default="", help="triage: sites to score quickly, comma or space separated")
     ap.add_argument("--list", help="triage: file with one site per line (# comments allowed)")
     ap.add_argument("--workers", type=int, default=4, help="triage: sites scanned in parallel")
+    ap.add_argument("--sheet", action="store_true",
+                    help="triage: every team-sheet row still to check; a lock in Notes stops teammates' scanners repeating a row")
     a = ap.parse_args()
+    if a.cmd == "triage" and a.sheet:
+        from . import triage
+        if a.dry_run:
+            sys.exit("triage has no dry-run; use: recon --domain <site> --dry-run")
+        try:
+            rows = triage.run_sheet(a.workers)
+        except RuntimeError as e:  # sheet not set up or unreachable
+            sys.exit(f"triage: {e}")
+        print("\n" + (triage.table(rows) if rows else "Nothing to scan: every row is checked, claimed or already triaged.")
+              + (f"\n\nfull results -> {triage.dump(rows)}" if rows else ""))
+        return
     if a.cmd == "triage":
         from . import parsers, triage
         raw = a.domains.replace(",", " ").split()
