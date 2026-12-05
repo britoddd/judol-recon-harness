@@ -509,18 +509,19 @@ function renderAI(el,text,idx){el.replaceChildren();
  text.split(/```action[^\n]*\n([\s\S]*?)```/).forEach((p,i)=>{
   if(i%2===0){if(p.trim()){const d=document.createElement("div");d.innerHTML=md(p);el.appendChild(d)}return}
   let a=null;try{a=JSON.parse(p)}catch(e){}
-  if(!a||!["stage","capture","browse","sheet"].includes(a.action)){const d=document.createElement("div");d.innerHTML="<pre><code>"+esc(p)+"</code></pre>";el.appendChild(d);return}
+  if(!a||!["stage","capture","browse","sheet","read"].includes(a.action)){const d=document.createElement("div");d.innerHTML="<pre><code>"+esc(p)+"</code></pre>";el.appendChild(d);return}
   el.appendChild(actionCard(a,idx,(i-1)/2))})}
 const BROWSE={open:a=>"Open https://"+SEED+(a.arg||"/"),click:a=>"Click element ["+a.arg+"]",hover:a=>"Move cursor to element ["+a.arg+"]",
  scroll:a=>"Scroll "+((+a.arg||700)<0?"up ":"down ")+Math.abs(+a.arg||700)+"px",back:()=>"Go back",observe:()=>"Look at the page again"};
 const sheetLabel=a=>"Update team sheet: "+Object.keys(a.fields||{}).join(", ");
-const actLabel=a=>a.action==="sheet"?sheetLabel(a):a.action==="stage"?"stage "+String(a.stage):a.action==="capture"?"capture https://"+SEED+String(a.path):
+const actLabel=a=>a.action==="read"?"read "+String(a.path):a.action==="sheet"?sheetLabel(a):a.action==="stage"?"stage "+String(a.stage):a.action==="capture"?"capture https://"+SEED+String(a.path):
  "browser: "+(BROWSE[a.op]||(()=>String(a.op)))(a);
 function actionCard(a,idx,k){const c=document.createElement("div");c.className="act"+(a.action==="sheet"?" sheet":"");if(a.action==="browse")c.dataset.auto="1";
  c.innerHTML='<div class="act-h"><span class="k">read-only</span><span class="what"></span></div><div class="why"></div>'+
   '<div class="act-f"><button class="btn primary sm run" type="button">Run</button><button class="btn sm skip" type="button">Skip</button><span class="st"></span></div>';
+ if(a.action==="read")c.querySelector(".k").textContent="local file";
  if(a.action==="sheet"){c.querySelector(".k").textContent="team sheet";c.querySelector(".run").textContent="Approve & write";sheetDiff(c,a)}
- c.querySelector(".what").textContent=a.action==="sheet"?sheetLabel(a):a.action==="stage"?"Re-run "+a.stage+" for "+SEED:a.action==="capture"?"Screenshot https://"+SEED+a.path:
+ c.querySelector(".what").textContent=a.action==="read"?"Read "+String(a.path):a.action==="sheet"?sheetLabel(a):a.action==="stage"?"Re-run "+a.stage+" for "+SEED:a.action==="capture"?"Screenshot https://"+SEED+a.path:
   "Browser · "+(BROWSE[a.op]||(()=>String(a.op)))(a);
  c.querySelector(".why").textContent=a.why||"";if(!a.why)c.querySelector(".why").remove();
  const st=c.querySelector(".st"),done=(msgs[idx].done||{})[k];
