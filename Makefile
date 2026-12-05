@@ -1,4 +1,5 @@
 # Runs everything inside the container. Output lands in ./output on the host.
+# New here? Read README.md, then: make setup, fill secrets.env, make doctor, make serve.
 IMAGE  ?= judol-recon
 INPUT  ?= input.json
 OUT    ?= $(CURDIR)/output
@@ -6,13 +7,19 @@ APPROVE ?=
 DRY    ?=
 ENVFILE ?= secrets.env
 FLAGS  = $(if $(DOMAIN),--domain $(DOMAIN)) $(if $(APPROVE),--approve) $(if $(DRY),--dry-run)
+ENVARGS = -e NETRA_API_KEY -e URLSCAN_API_KEY -e HARNESS_DELAY -e HARNESS_UA $(if $(wildcard $(ENVFILE)),--env-file $(ENVFILE))
+# input.json is optional (the web UI keeps team + per-seed input in output/); mount it only when it exists,
+# otherwise Docker would create an empty folder named input.json.
+INARGS = $(if $(wildcard $(INPUT)),-v $(CURDIR)/$(INPUT):/work/input.json:ro)
+INFLAG = $(if $(wildcard $(INPUT)),--input /work/input.json)
 # Keys are passed at run time (shell env or secrets.env), never baked into the image.
-RUN    = docker run --rm -e NETRA_API_KEY -e URLSCAN_API_KEY -e HARNESS_DELAY -e HARNESS_UA $(if $(wildcard $(ENVFILE)),--env-file $(ENVFILE)) \
-         -v $(OUT):/work/output -v $(CURDIR)/$(INPUT):/work/input.json:ro $(IMAGE) --input /work/input.json
+RUN    = docker run --rm $(ENVARGS) -v $(OUT):/work/output $(INARGS) $(IMAGE) $(INFLAG)
 
-.PHONY: hunt ask build recon cluster claims dossier report-draft dashboard all test serve
+.PHONY: setup doctor hunt ask build recon cluster claims dossier report-draft dashboard all test serve
 KEYWORD ?= gacor
 DAYS    ?= 3
+setup:        ; @sh tools/setup.sh
+doctor:       ; @mkdir -p $(OUT) && docker run --rm $(ENVARGS) -v $(OUT):/work/output $(IMAGE) doctor
 hunt:         ; mkdir -p $(OUT) && docker run --rm -v $(OUT):/work/output $(IMAGE) hunt --keyword $(KEYWORD) --days $(DAYS)
 build:        ; docker build -t $(IMAGE) .
 recon:        ; $(RUN) recon $(FLAGS)
@@ -25,5 +32,5 @@ dashboard:    ; $(RUN) dashboard $(FLAGS)
 ask:          ; $(subst docker run --rm,docker run --rm -it,$(RUN)) chat $(FLAGS)
 # Web UI (dashboards + DeepSeek chat), published on the VM's 127.0.0.1 only.
 # From your PC: ssh -L 8000:localhost:8000 <user>@<vm>, then open http://localhost:8000/
-serve:        ; mkdir -p $(OUT) && docker run --rm -it -p 127.0.0.1:8000:8000 -e NETRA_API_KEY -e HARNESS_UA $(if $(wildcard $(ENVFILE)),--env-file $(ENVFILE)) -v $(OUT):/work/output $(IMAGE) web
+serve:        ; mkdir -p $(OUT) && docker run --rm -it -p 127.0.0.1:8000:8000 $(ENVARGS) -v $(OUT):/work/output $(IMAGE) web
 test:         ; docker run --rm --entrypoint python $(IMAGE) -m unittest discover -s tests -v

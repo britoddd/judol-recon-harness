@@ -325,3 +325,16 @@ Define these entry points. Keep each one small.
 - Confirm the data-retention policy of the model provider.
 - Confirm the screenshot rule with the committee if a real URL bar is required.
 - Confirm that `nuclei` safe tags do not include an intrusive template in your version.
+
+---
+
+## 19. Helping a teammate set up
+
+Teammates follow README.md section 2 and may ask Claude Code to help.
+
+- Use `make setup` and `make doctor`. Read their output to diagnose; `make doctor` never prints secret values.
+- Never open, print, copy or edit `secrets.env`, and never ask the user to paste a key into the chat.
+  Tell the user which variable to fill and let them do it in an editor.
+- Ask before any `sudo` command (installing Docker, `usermod`, `chown`).
+- Setup does not touch targets. Do not start a recon run as a "test"; `make recon DOMAIN=<seed> DRY=1` sends nothing.
+- Every rule in sections 2 and 3 still applies after setup.
