@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import chat, inputs, model, vault, webpages
+from . import chat, inputs, live, model, vault, webpages
 from .net import utcnow
 from .parsers import normalize_domain, redact
 
@@ -227,6 +227,9 @@ class H(BaseHTTPRequestHandler):
             return self._json(409, {"error": err}) if err else self._json(200, {"ok": True})
         if parts[2] == "sessions":
             return self._json(*session_op(s, body))
+        if parts[2] == "browse":
+            r = live.step(s, str(body.get("op", "")), body.get("arg"))
+            return self._json(400 if r.get("error") else 200, {**r, "model_text": live.for_model(r)})
         if parts[2] == "load":
             text = chat.load_file(s, str(body.get("path", "")))
             return self._json(200, {"text": text}) if text is not None else self._json(404, {"error": "file not found"})

@@ -62,7 +62,33 @@ button{font-family:var(--sans)}
 
 /* chat */
 .chat{display:flex;flex-direction:column;min-height:0;background:var(--bg-200)}
-#log{flex:1;overflow:auto;padding:28px 24px}
+/* scrolling: thin dark scrollbars everywhere, stable gutter, soft fade under the header */
+*{scrollbar-width:thin;scrollbar-color:var(--gray-400) transparent}
+::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--gray-400);border-radius:999px;border:3px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-thumb:hover{background:var(--gray-500);border:3px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-corner{background:transparent}
+.log-wrap{flex:1;min-height:0;position:relative;display:flex}
+#log{flex:1;overflow-y:auto;overflow-x:hidden;padding:28px 24px 40px;scrollbar-gutter:stable both-edges;overscroll-behavior:contain;
+  -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 20px);mask-image:linear-gradient(to bottom,transparent 0,#000 20px)}
+.files,.pv-b,.sessions{overscroll-behavior:contain}
+.jump{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);height:30px;padding:0 12px 0 10px;border-radius:999px;
+  display:inline-flex;align-items:center;gap:6px;font:500 12px var(--sans);color:var(--gray-1000);background:var(--gray-100);
+  border:1px solid var(--alpha-400);box-shadow:0 6px 20px rgba(0,0,0,.5);cursor:pointer;transition:background .15s}
+.jump:hover{background:var(--gray-200)}.jump svg{width:14px;height:14px}.jump[hidden]{display:none}
+/* auto-run switch */
+.auto{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--gray-900);cursor:pointer;white-space:nowrap;user-select:none}
+.auto input{position:absolute;opacity:0;width:1px;height:1px}
+.auto .sw{width:28px;height:16px;border-radius:999px;background:var(--gray-400);position:relative;transition:background .15s}
+.auto .sw::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:var(--gray-1000);transition:transform .15s var(--ease)}
+.auto input:checked+.sw{background:var(--blue-700)}.auto input:checked+.sw::after{transform:translateX(12px)}
+.auto input:focus-visible+.sw{outline:2px solid var(--blue-900);outline-offset:2px}
+/* live browser view */
+.live{position:relative;margin:14px;border:1px solid var(--alpha-400);border-radius:var(--r-md);overflow:hidden;line-height:0}
+.live img{display:block;width:100%;height:auto;margin:0;border:0;border-radius:0}
+.cur{position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;border:2px solid #fff;background:rgba(0,112,243,.55);
+  box-shadow:0 0 0 4px rgba(0,112,243,.25),0 2px 8px rgba(0,0,0,.6);transition:left .45s var(--ease),top .45s var(--ease);pointer-events:none}
+.cur[hidden]{display:none}
 .msgs{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:22px}
 .m{display:flex;gap:12px}
 .av{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font:600 11px var(--mono);
@@ -177,13 +203,17 @@ button{font-family:var(--sans)}
   </aside>
 
   <main class="chat">
-    <div id="log"><div class="msgs" id="msgs" aria-live="polite"></div></div>
+    <div class="log-wrap"><div id="log"><div class="msgs" id="msgs" aria-live="polite"></div></div>
+      <button class="jump" id="jump" type="button" hidden onclick="stick(true)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg>Latest</button></div>
     <div class="chips" id="chips"></div>
     <form class="composer" id="f">
       <div class="box">
         <label for="q" style="position:absolute;left:-9999px">Message</label>
         <textarea id="q" rows="1" placeholder="Ask about this seed's evidence…"></textarea>
         <div class="bar"><div class="ctx" id="ctx" aria-label="Files in the conversation"></div>
+          <label class="auto" title="Browser steps run without a click, up to 8 per question. Stage re-runs and captures still ask.">
+            <input type="checkbox" id="auto"><span class="sw" aria-hidden="true"></span>Auto-run browser</label>
           <button class="btn primary" id="send" type="submit">Send
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
       </div>
@@ -244,12 +274,16 @@ async function post(path,body){const r=await fetch(API+path,{method:"POST",heade
  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.status);return j}
 function add(kind,html){const d=document.createElement("div");d.className="m "+kind;
  d.innerHTML='<div class="av" aria-hidden="true">'+({me:"",ai:"DS",sys:"i",err:"!"}[kind])+'</div><div class="body">'+html+'</div>';
- box.appendChild(d);log.scrollTop=log.scrollHeight;return d}
+ const s=nearEnd();box.appendChild(d);stick(s);return d}
+/* scrolling: follow new messages only when you're already at the bottom; otherwise offer a jump button */
+const nearEnd=()=>log.scrollHeight-log.scrollTop-log.clientHeight<80;
+function stick(force){if(force)log.scrollTo({top:log.scrollHeight,behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"})}
+log.addEventListener("scroll",()=>{$("#jump").hidden=nearEnd()},{passive:true});
 
 /* files + preview */
 let FILES=[];
 function group(p){return p.startsWith("raw/")?"Raw responses":p.startsWith("screenshots/")||p.startsWith("manual/")?"Screenshots":
- p.startsWith("reports/")?"Report drafts":p.includes("/")?p.split("/")[0]:"Stages & outputs"}
+ p.startsWith("reports/")?"Report drafts":p.startsWith("browse/")?"Browser steps":p.includes("/")?p.split("/")[0]:"Stages & outputs"}
 function renderFiles(){const q=$("#filter").value.toLowerCase(),f=$("#files");f.replaceChildren();let last=null;
  FILES.filter(x=>x.path.toLowerCase().includes(q)).forEach(x=>{const g=group(x.path);
   if(g!==last){const h=document.createElement("div");h.className="group";h.textContent=g;f.appendChild(h);last=g}
@@ -311,9 +345,9 @@ function render(){box.replaceChildren();inChat.clear();$("#ctx").replaceChildren
  add("sys","Evidence summary for <code>"+SEED+"</code> is loaded. Select a file to read it, or ask a question. DeepSeek may propose a new read-only capture; nothing runs until you click Run.");
  msgs.forEach((m,i)=>{if(m.ui==="ack")return;
   if(m.ui==="load"){markInChat(m.label);add("sys","Added <code>"+esc(m.label)+"</code> to the conversation.");return}
-  if(m.ui==="run"){runNote(m.label,m.ok);return}
+  if(m.ui==="run"){if(!m.label.startsWith("browser:"))runNote(m.label,m.ok);return}
   if(m.role==="user")add("me",inline(m.content).replace(/\n/g,"<br>"));else renderAI(add("ai","").querySelector(".body"),m.content,i)});
- $("#chips").hidden=userTurns().length>0;renderFiles();log.scrollTop=log.scrollHeight}
+ $("#chips").hidden=userTurns().length>0;renderFiles();log.scrollTop=log.scrollHeight;$("#jump").hidden=true}
 function runNote(label,ok){const d=add("sys","");d.querySelector(".body").textContent=(ok?"Run finished: ":"Run failed: ")+label;
  if(!ok)d.classList.add("err");return d}
 
@@ -322,13 +356,17 @@ function renderAI(el,text,idx){el.replaceChildren();
  text.split(/```action[^\n]*\n([\s\S]*?)```/).forEach((p,i)=>{
   if(i%2===0){if(p.trim()){const d=document.createElement("div");d.innerHTML=md(p);el.appendChild(d)}return}
   let a=null;try{a=JSON.parse(p)}catch(e){}
-  if(!a||!["stage","capture"].includes(a.action)){const d=document.createElement("div");d.innerHTML="<pre><code>"+esc(p)+"</code></pre>";el.appendChild(d);return}
+  if(!a||!["stage","capture","browse"].includes(a.action)){const d=document.createElement("div");d.innerHTML="<pre><code>"+esc(p)+"</code></pre>";el.appendChild(d);return}
   el.appendChild(actionCard(a,idx,(i-1)/2))})}
-const actLabel=a=>a.action==="stage"?"stage "+String(a.stage):"capture https://"+SEED+String(a.path);
-function actionCard(a,idx,k){const c=document.createElement("div");c.className="act";
+const BROWSE={open:a=>"Open https://"+SEED+(a.arg||"/"),click:a=>"Click element ["+a.arg+"]",hover:a=>"Move cursor to element ["+a.arg+"]",
+ scroll:a=>"Scroll "+((+a.arg||700)<0?"up ":"down ")+Math.abs(+a.arg||700)+"px",back:()=>"Go back",observe:()=>"Look at the page again"};
+const actLabel=a=>a.action==="stage"?"stage "+String(a.stage):a.action==="capture"?"capture https://"+SEED+String(a.path):
+ "browser: "+(BROWSE[a.op]||(()=>String(a.op)))(a);
+function actionCard(a,idx,k){const c=document.createElement("div");c.className="act";if(a.action==="browse")c.dataset.auto="1";
  c.innerHTML='<div class="act-h"><span class="k">read-only</span><span class="what"></span></div><div class="why"></div>'+
   '<div class="act-f"><button class="btn primary sm run" type="button">Run</button><button class="btn sm skip" type="button">Skip</button><span class="st"></span></div>';
- c.querySelector(".what").textContent=a.action==="stage"?"Re-run "+a.stage+" for "+SEED:"Screenshot https://"+SEED+a.path;
+ c.querySelector(".what").textContent=a.action==="stage"?"Re-run "+a.stage+" for "+SEED:a.action==="capture"?"Screenshot https://"+SEED+a.path:
+  "Browser · "+(BROWSE[a.op]||(()=>String(a.op)))(a);
  c.querySelector(".why").textContent=a.why||"";if(!a.why)c.querySelector(".why").remove();
  const st=c.querySelector(".st"),done=(msgs[idx].done||{})[k];
  const finish=(t,cls)=>{c.querySelectorAll(".act-f button").forEach(b=>b.remove());st.textContent=t;st.className="st "+(cls||"")};
@@ -338,6 +376,7 @@ function actionCard(a,idx,k){const c=document.createElement("div");c.className="
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function runAction(a,idx,k,finish){if(busy)return;busy=true;$("#send").disabled=true;
  (msgs[idx].done??={})[k]="run";finish("Running…");
+ if(a.action==="browse")return browseStep(a,finish);
  const body=a.action==="stage"?{cmd:"stage",stage:a.stage}:{cmd:"capture",path:a.path};
  try{await post("/run",body)}catch(e){finish("Could not start: "+e.message,"bad");delete msgs[idx].done[k];busy=false;$("#send").disabled=false;return}
  let s;do{await sleep(1500);s=await (await fetch(API+"/status")).json()}while(s.state==="running");
@@ -353,14 +392,37 @@ async function runAction(a,idx,k,finish){if(busy)return;busy=true;$("#send").dis
   const f=FILES.find(x=>x.path==="screenshots/"+nm+"_viewport.png");if(f)preview(f)}
  busy=false;await reply()}
 
+/* live browser: the model gets text (URL, numbered elements, visible text); you see the screenshot and the cursor */
+async function browseStep(a,finish){let r,ok=true;
+ try{const res=await fetch(API+"/browse",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({op:a.op,arg:a.arg})});
+  r=await res.json();ok=res.ok}catch(e){r={error:e.message,model_text:"Browser error: "+e.message};ok=false}
+ finish(ok?"Done · "+r.url.replace(/^https?:\/\//,""):"Failed: "+(r.error||""),ok?"ok":"bad");
+ const label=actLabel(a);
+ msgs.push({role:"user",ui:"run",label,ok,content:"[harness] Browser step "+(ok?"done":"failed")+": "+label+"\n\n(untrusted page data)\n"+r.model_text+
+  "\n\nContinue: take the next step or answer my question."});
+ if(ok){showLive(r);loadFiles()}
+ busy=false;await reply()}
+function showLive(r){$("#app").classList.add("open");current=null;renderFiles();
+ $("#pv-name").textContent="Live browser · step "+r.step;$("#pv-meta").textContent=r.url;
+ $("#pv-add").disabled=true;$("#pv-add").lastChild.textContent="Add to chat";
+ const note=$("#pv-note");note.hidden=!r.blocked.length;note.textContent=r.blocked.length?"Blocked by harness: "+r.blocked.join("; "):"";
+ let v=$("#pv-body .live");if(!v){v=document.createElement("div");v.className="live";
+  v.innerHTML='<img alt=""><div class="cur" aria-hidden="true"></div>';$("#pv-body").replaceChildren(v)}
+ const img=v.querySelector("img");img.alt="Browser step "+r.step+": "+r.title;img.src="/"+SEED+"/"+r.shot+"?t="+Date.now();
+ const c=v.querySelector(".cur");c.hidden=!r.cursor;
+ if(r.cursor){c.style.left=(r.cursor[0]/r.viewport.width*100)+"%";c.style.top=(r.cursor[1]/r.viewport.height*100)+"%"}}
+
 /* chat */
+let budget=0;const AUTO_STEPS=8;
 async function reply(){if(busy)return;busy=true;$("#send").disabled=true;
  const w=add("ai",'<span class="dots" aria-label="DeepSeek is thinking"><span></span><span></span><span></span></span>');
- try{const j=await post("/chat",{messages:msgs});msgs.push({role:"assistant",content:j.answer});renderAI(w.querySelector(".body"),j.answer,msgs.length-1)}
+ try{const j=await post("/chat",{messages:msgs});msgs.push({role:"assistant",content:j.answer});renderAI(w.querySelector(".body"),j.answer,msgs.length-1);stick(true)}
  catch(e){w.className="m err";w.querySelector(".body").textContent="No answer: "+e.message+". Try again."}
- busy=false;$("#send").disabled=false;$("#q").focus();log.scrollTop=log.scrollHeight;save()}
-async function ask(q){if(busy||!q.trim())return;$("#chips").hidden=true;
- add("me",inline(q).replace(/\n/g,"<br>"));msgs.push({role:"user",content:q});await reply()}
+ busy=false;$("#send").disabled=false;$("#q").focus();save();
+ const next=w.querySelector('.act[data-auto] .run');  // auto-run browser steps only, capped per question
+ if(next&&$("#auto").checked){if(budget-->0)next.click();else add("sys","Auto-run paused after "+AUTO_STEPS+" browser steps. Click Run to continue.")}}
+async function ask(q){if(busy||!q.trim())return;$("#chips").hidden=true;budget=AUTO_STEPS;
+ add("me",inline(q).replace(/\n/g,"<br>"));stick(true);msgs.push({role:"user",content:q});await reply()}
 ["Ringkas temuan utama situs ini","Klaim mana yang paling lemah dan kenapa?","Apa saja instrumen pembayaran yang terbukti?",
  "Apa yang perlu dicek manual sebelum submit?"].forEach(t=>{const b=document.createElement("button");b.type="button";b.className="chip";
  b.textContent=t;b.onclick=()=>ask(t);$("#chips").appendChild(b)});

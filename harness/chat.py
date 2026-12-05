@@ -25,7 +25,14 @@ To screenshot one page of this seed (GET only), give its path:
 ```action
 {"action": "capture", "path": "/promo", "why": "short reason"}
 ```
-Never propose other domains, logins, form submissions or anything that is not a read-only GET.
+You can also drive a live read-only browser on this seed, one step per block:
+```action
+{"action": "browse", "op": "open", "arg": "/", "why": "short reason"}
+```
+ops: open (arg = path on this seed), click (arg = element id), hover (arg = element id), scroll (arg = pixels, negative = up),
+back, observe. After each step you get the URL, the numbered elements and the visible text; use those ids next.
+You cannot type. Elements marked [form] cannot be clicked. Other domains are blocked: report them instead.
+Never propose other domains, logins, registration, deposits, form submissions or anything that is not a read-only GET.
 After a run you receive the updated artifact as a [harness] message; then continue answering."""
 
 STAGES = ["liveness", "dns", "archive", "whois", "tls", "favicon", "fingerprint", "content", "altlinks", "payment",
