@@ -29,6 +29,7 @@ Regards,
 
 def build(domain, inp):
     A = C.gather(domain)
+    inp = C.resolve(inp, A)
     p = C.payments(A)
     pay = "; ".join([f"{x['provider']} {x['number']}" for x in p["bank"] + p["ewallet"]][:6] +
                     [f"QRIS NMID {n}" for n in p["qris_nmid"]]) or "none extracted"

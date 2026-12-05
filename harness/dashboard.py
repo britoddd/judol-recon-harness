@@ -59,12 +59,14 @@ def _summary(stage: str, d: dict) -> str:
 
 def build(domain: str, inp: dict) -> str:
     A = C.gather(domain)
+    inp = C.resolve(inp, A)
     claims = C.derive(A, inp)
     est = C.estimate(claims)
     out = vault.ddir(domain)
     h = [f"<!doctype html><meta charset=utf-8><title>Recon {e(domain)}</title><style>{CSS}</style>",
          f"<h1>{e(domain)}</h1><p class=muted>Team {e(str(inp.get('team')))} | found_at {e(str(inp.get('found_at')))} | "
-         f"category {e(str(inp.get('category_claim')))}</p>"]
+         f"category {e(str(inp.get('category_claim')))}" + (f" | auto-filled: {', '.join(inp['auto'])}" if inp.get("auto") else "") +
+         f" | deposit path from {e(str(A['payment'].get('path_source')))}</p>"]
 
     h.append("<h2>Stages</h2><table><tr><th>Stage</th><th>Status</th><th>Captured (UTC)</th><th>Result</th><th>Raw</th></tr>")
     for st in [s.rstrip("_") for s in RECON] + ["cluster"]:

@@ -322,6 +322,7 @@ def render(path, domain, A, inp, claims, cj, pages, total):
 
 def build(domain, inp, write_pdf=True):
     A = C.gather(domain)
+    inp = C.resolve(inp, A)
     claims = C.derive(A, inp)
     out = vault.ddir(domain)
     pdf = out / ("dossier.pdf" if write_pdf else ".layout.pdf")

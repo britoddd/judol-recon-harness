@@ -4,7 +4,7 @@ import json
 import sys
 from datetime import datetime, timezone
 
-from . import dashboard, dossier, report, vault
+from . import dashboard, dossier, hunt, report, vault
 from .net import Net
 from .parsers import normalize_domain
 from .stages import RECON, Ctx, run_stage
@@ -34,13 +34,23 @@ def load_input(path, domain):
 
 def main():
     ap = argparse.ArgumentParser(prog="harness")
-    ap.add_argument("cmd", choices=["recon", "cluster", "claims", "dossier", "report-draft", "dashboard", "all"])
+    ap.add_argument("cmd", choices=["hunt", "recon", "cluster", "claims", "dossier", "report-draft", "dashboard", "all"])
     ap.add_argument("--input", default="input.json")
     ap.add_argument("--domain")
     ap.add_argument("--dry-run", action="store_true", help="print planned requests, send nothing")
     ap.add_argument("--approve", action="store_true", help="allow fetching public-signal cluster candidates")
     ap.add_argument("--stage", help="run a single recon stage (e.g. payment)")
+    ap.add_argument("--keyword", default="gacor", help="hunt: keyword to look for in certificate names")
+    ap.add_argument("--days", type=int, default=3, help="hunt: only certificates issued in the last N days")
     a = ap.parse_args()
+    if a.cmd == "hunt":
+        vault.OUT.mkdir(parents=True, exist_ok=True)
+        rows = hunt.hunt(Net(vault.OUT / "hunt-requests.log", a.dry_run), a.keyword, a.days)
+        for r in rows:
+            print(f"{r['newest_cert'][:16]}  {r['certs']:3d} cert(s)  {r['domain']}")
+        print(f"\n{len(rows)} domain(s). None were contacted. Open a few in your own browser, pick a live judol site "
+              "with a public deposit page, then: make init DOMAIN=<it>")
+        return
     inp = load_input(a.input, a.domain)
     d = inp["seed_domain"]
     ctx = Ctx(d, inp, Net(vault.ddir(d) / "requests.log", a.dry_run), a.dry_run, a.approve)
@@ -58,6 +68,10 @@ def main():
         print(f"\n{est['label']}: {est['raw']} -> {est['capped']} after cap" +
               (f" (+ unknown: {', '.join(est['unknown_codes'])})" if est["unknown_codes"] else ""))
         print(f"claims.json -> {vault.OUT / d / 'claims.json'}")
+        if cj.get("found_at"):
+            age = (datetime.now(timezone.utc) - datetime.fromisoformat(cj["found_at"])).total_seconds() / 3600
+            if age > 24:
+                print(f"WARNING: found_at is {age:.1f}h old; handbook §5.1 allows at most 24h before submit.")
         if not cj["ai_used"]:
             print("WARNING: ai_used is empty. Handbook §4.2: a submission without DeepSeek (Netra) usage is incomplete. "
                   "Set NETRA_API_KEY and re-run: python -m harness recon --stage classify")

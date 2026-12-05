@@ -1,4 +1,5 @@
 """Map vault evidence to handbook item codes. A code is claimed only when an artifact proves it."""
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
 from . import model, vault
@@ -25,6 +26,32 @@ CAP_PER_CLUSTER = 20
 STAGES = ["liveness", "dns", "archive", "whois", "tls", "favicon", "fingerprint", "trackers", "content", "altlinks", "payment",
           "paths", "nuclei", "redirects", "screenshots", "classify", "cluster"]
 DEEP = {"env": "DEEP_ENV", "git": "DEEP_GIT", "log": "DEEP_LOG", "dirlist": "DEEP_DIRLIST", "sourcemap": "DEEP_SOURCEMAP"}
+
+
+WIB = timezone(timedelta(hours=7))
+
+
+def auto_category(A: dict) -> str:
+    """Rule-based, not model-decided: keyword signals must agree with the model, else 'tidak_yakin' (handbook 13.11)."""
+    rule, ai = A["content"].get("judol_like"), A["classify"].get("category")
+    if rule and ai in (None, "judol"):
+        return "judol"
+    if not rule and ai in ("penipuan", "ilegal_lain"):
+        return ai
+    return "tidak_yakin"
+
+
+def resolve(inp: dict, A: dict) -> dict:
+    """Fill found_at / category_claim from evidence when the input leaves them empty. 'auto' lists what was filled."""
+    r = dict(inp, auto=[])
+    first = A["liveness"].get("first_seen")
+    if not r.get("found_at") and first:
+        r["found_at"] = datetime.fromisoformat(first).astimezone(WIB).isoformat(timespec="seconds")
+        r["auto"].append("found_at")
+    if not r.get("category_claim") and A["content"]:
+        r["category_claim"] = auto_category(A)
+        r["auto"].append("category_claim")
+    return r
 
 
 def gather(domain: str) -> dict:

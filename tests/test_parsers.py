@@ -120,6 +120,19 @@ class T(unittest.TestCase):
         self.assertEqual(e["capped"], 20)
         self.assertEqual(estimate([{"item_code": "PAY_DOSSIER"}])["raw"], 0)  # JURI without AUTO
 
+    def test_auto_fill(self):
+        from harness.claims import auto_category, resolve
+        A = lambda rule, ai: {"content": {"judol_like": rule}, "classify": {"category": ai},
+                              "liveness": {"first_seen": "2026-12-05T07:00:00+00:00"}}
+        self.assertEqual(auto_category(A(True, "judol")), "judol")
+        self.assertEqual(auto_category(A(True, None)), "judol")  # no model key: rules alone
+        self.assertEqual(auto_category(A(False, "judol")), "tidak_yakin")  # model alone is not evidence
+        self.assertEqual(auto_category(A(True, "penipuan")), "tidak_yakin")
+        r = resolve({"seed_domain": "x.com"}, A(True, "judol"))
+        self.assertEqual(r["found_at"], "2026-12-05T14:00:00+07:00")
+        self.assertEqual(r["auto"], ["found_at", "category_claim"])
+        self.assertEqual(resolve({"found_at": "2026-12-05T10:00:00+07:00", "category_claim": "penipuan"}, A(True, "judol"))["auto"], [])
+
     def test_net_blocks_write_methods(self):
         n = Net(log_path=__import__("pathlib").Path("NUL" if __import__("os").name == "nt" else "/dev/null"))
         for m in ("POST", "PUT", "PATCH", "DELETE"):
