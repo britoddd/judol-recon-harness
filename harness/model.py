@@ -1,37 +1,81 @@
 """DeepSeek via Netra (OpenAI-compatible). Assistive only; every output is verified against raw HTTP data."""
-import collections
+import contextlib
 import json
 import os
 import re
 import threading
 import time
+from pathlib import Path
 
 MODEL = "deepseek/deepseek-v4.1-flash:uncensored"  # handbook §4.1 — confirm on the Netra dashboard
 BASE_URL = "https://api.netra.sh/v1"
 AI_USED = f"{MODEL} via api.netra.sh"
 RPM = int(os.environ.get("NETRA_RPM", "10"))  # team limit: 10 requests/minute (Netra's own cap is 30)
-_sent: collections.deque = collections.deque()
-_lock = threading.Lock()
+_lock = threading.Lock()  # threads in this process; the file lock below covers other processes
 
 
 def available() -> bool:
     return bool(os.environ.get("NETRA_API_KEY"))
 
 
+@contextlib.contextmanager
+def _file_lock(path: Path):
+    """Exclusive lock across processes and containers sharing output/ (flock on Linux, msvcrt on Windows)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a+b") as f:
+        if os.name == "nt":
+            import msvcrt
+            f.seek(0)
+            while True:
+                try:
+                    msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)
+                    break
+                except OSError:
+                    time.sleep(0.05)
+            try:
+                yield
+            finally:
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def _ledger() -> Path:
+    from . import vault
+    return vault.OUT / "_netra_rate.json"
+
+
+def _take() -> float:
+    """Claim a slot in the shared 60 s window. Returns 0 on success, else seconds until the next slot frees."""
+    led = _ledger()
+    with _lock, _file_lock(led.with_suffix(".lock")):
+        now = time.time()
+        try:
+            sent = [t for t in json.loads(led.read_text(encoding="utf-8")) if now - t < 60]
+        except (OSError, ValueError):
+            sent = []
+        if len(sent) < RPM:
+            sent.append(now)
+            tmp = led.with_suffix(".tmp")
+            tmp.write_text(json.dumps(sent), encoding="utf-8")
+            tmp.replace(led)
+            return 0.0
+        return 60 - (now - min(sent)) + 0.05
+
+
 def wait_slot(on_wait=None):
-    """Sliding 60 s window shared by every caller (pipeline, chat, agent steps). Blocks until a slot is free."""
-    while True:
-        with _lock:
-            now = time.time()
-            while _sent and now - _sent[0] >= 60:
-                _sent.popleft()
-            if len(_sent) < RPM:
-                _sent.append(now)
-                return
-            wait = 60 - (now - _sent[0]) + 0.05
+    """Sliding 60 s window shared by every caller in every process (pipeline runs, web chat, agent steps,
+    other `make` containers on the same output/). Blocks until a slot is free."""
+    while (wait := _take()) > 0:
         if on_wait:
             on_wait(wait)
-        time.sleep(wait)
+        time.sleep(min(wait, 5))  # re-check often: another process may have freed nothing, but the window moves
 
 
 def _client():
