@@ -24,6 +24,14 @@ CSS = theme.CSS + r"""
 .kv{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;font-size:13px;margin:12px 0}.kv dt{color:var(--gray-900)}
 .kv dd{margin:0;word-break:break-word}
 .loghead{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}.loghead h2{margin:0}
+.autosw{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;color:var(--gray-1000);position:relative}
+.autosw input{position:absolute;opacity:0;width:1px;height:1px}
+.sw{width:28px;height:16px;border-radius:999px;background:#4a4a4a;position:relative;transition:background .15s}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:var(--gray-1000);transition:transform .15s var(--ease)}
+.autosw input:checked+.sw{background:var(--blue-700)}.autosw input:checked+.sw::after{transform:translateX(12px)}
+.autosw input:focus-visible+.sw{outline:2px solid var(--blue-900);outline-offset:2px}.autosw input:disabled+.sw{opacity:.4}
+.trig{font:500 11.5px var(--sans);margin-left:8px;padding:1px 7px;border-radius:999px;border:1px solid var(--alpha-400);color:var(--gray-900)}
+.trig.auto{color:var(--blue-900);border-color:var(--blue-700)}.when{color:var(--gray-700);font-size:12px;margin-left:8px}
 """
 
 JS_COMMON = r"""
@@ -61,6 +69,12 @@ HOME = r"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="view
 <label for=t_team>Team name</label><input id=t_team type=text autocomplete=off>
 <label for=t_contact>Leader email (official channel)</label><input id=t_contact type=email autocomplete=off>
 <div class=foot><div class=msg id=t_msg></div><button>Save team</button></div></form></div>
+<section class=card id=auto style="margin-bottom:16px"><div class=loghead><h2>Auto-run all sheet domains</h2>
+<label class=autosw><input type=checkbox id=a_on><span class=sw aria-hidden=true></span><span id=a_lbl>Off</span></label></div>
+<p class=help>Runs the full read-only pipeline (recon, DeepSeek, claims.json, dossier, draft reports) on every domain in the team
+sheet, one at a time, until all are done. It keeps going with this tab closed. Cluster candidates and team-sheet changes still
+wait for your approval. Check the results before you submit.</p>
+<p id=a_st style="margin:10px 0 0;font-size:13px"></p><div class=counts id=a_counts></div><div class=msg id=a_msg></div></section>
 <section class="card flush"><h2>All seeds</h2><p class=help id=empty hidden style="padding-bottom:20px">No seeds yet. Create one above.</p>
 <div style="margin-top:14px;border-top:1px solid var(--alpha-400)"><table><thead><tr><th>Seed</th><th>Last run</th><th></th></tr></thead>
 <tbody id=rows></tbody></table></div></section>
@@ -93,13 +107,31 @@ async function loadSheet(){const j=await api("/sheet");SHEET=j;renderPending($("
  c.appendChild(el("span","pill warn","unclaimed to check · "+j.rows.filter(r=>r.Status=="To check"&&!r["Checked by"]).length));
  $("#sh_help").textContent="Who checks what. Read live from the Google Sheet. You are "+j.me+" (TEAM_MEMBER).";drawSheet()}
 $("#sh_q").oninput=drawSheet;$("#sh_f").onchange=drawSheet;loadSheet();setInterval(loadSheet,30000);
-api("/seeds").then(j=>{const tb=$("#rows");$("#empty").hidden=j.seeds.length>0;
+async function loadAuto(){let j;try{j=await api("/autorun")}catch(x){return}const on=$("#a_on");on.checked=!!j.enabled;on.disabled=!j.sheet&&!j.enabled;
+ $("#a_lbl").textContent=j.enabled?"On":"Off";
+ $("#a_st").textContent=!j.sheet?"Connect the team sheet first (SHEET_URL and SHEET_TOKEN in secrets.env).":
+  (j.message||(j.enabled?"Starting…":"Off. Switch on to run every domain in the team sheet."));
+ const c=$("#a_counts");c.replaceChildren();if(j.total)c.appendChild(el("span","pill idle","done · "+(j.total-j.remaining)+" of "+j.total));
+ if(j.current)c.appendChild(el("span","pill run",j.current));const g=Object.keys(j.given_up||{});
+ if(g.length){const p=el("span","pill fail","gave up · "+g.length);p.title=g.map(d=>d+": "+j.given_up[d]).join("\n");c.appendChild(p)}
+ if(j.last)c.appendChild(el("span","pill idle","last: "+j.last.domain+" · "+j.last.result))}
+$("#a_on").onchange=async e=>{say($("#a_msg"),"",1);try{await api("/autorun",{enabled:e.target.checked})}catch(x){say($("#a_msg"),x.message);
+ e.target.checked=!e.target.checked}loadAuto()};
+loadAuto();setInterval(loadAuto,5000);
+const TRIG={auto:"auto-run",manual:"manual",chat:"chat"};
+function when(s){if(!s)return"";const d=new Date(s);return isNaN(d)?"":d.toLocaleString([], {month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"})}
+async function loadSeeds(){const j=await api("/seeds");const tb=$("#rows");tb.replaceChildren();$("#empty").hidden=j.seeds.length>0;
  j.seeds.forEach(s=>{const tr=document.createElement("tr");tr.className="seedrow";const a=document.createElement("td");a.className="mono";a.textContent=s.seed;
-  const b=document.createElement("td");b.appendChild(pill(s.state));if(s.cmd){const c=document.createElement("span");c.className="cmd";c.textContent=s.cmd;b.appendChild(c)}
+  const b=document.createElement("td");b.appendChild(pill(s.state));
+  if(s.trigger){const t=el("span","trig "+(s.trigger=="auto"?"auto":""),TRIG[s.trigger]||s.trigger);
+   t.title=s.trigger=="auto"?"Started by Auto-run on the Seeds page":s.trigger=="chat"?"Started from the DeepSeek chat":"Started by a person on the Run page";b.appendChild(t)}
+  if(s.cmd){const c=document.createElement("span");c.className="cmd";c.textContent=s.cmd;b.appendChild(c)}
+  const w0=when(s.finished||s.started);if(w0)b.appendChild(el("span","when",w0))
   const l=document.createElement("td"),w=document.createElement("div");w.className="acts";l.appendChild(w);
   [["Edit & run","/seed/"],["Dashboard","/"+s.seed+"/dashboard.html"],["Ask DeepSeek","/chat/"]].forEach(([t,u],i)=>{
    const x=document.createElement("a");x.textContent=t;x.href=i==1?u:u+s.seed;if(i==1&&!s.dashboard)return;w.appendChild(x)});
-  tr.append(a,b,l);tb.appendChild(tr)})});
+  tr.append(a,b,l);tb.appendChild(tr)})}
+loadSeeds();setInterval(loadSeeds,10000);
 </script></body></html>"""
 
 SEED = r"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
