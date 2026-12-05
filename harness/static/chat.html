@@ -38,12 +38,45 @@ button{font-family:var(--sans)}
 .top nav a:hover{color:var(--gray-1000);background:var(--gray-100)}
 
 /* layout: files | chat | preview */
-.app{flex:1;min-height:0;display:grid;grid-template-columns:248px minmax(0,1fr) 0;transition:grid-template-columns .25s var(--ease)}
-.app.open{grid-template-columns:248px minmax(0,1fr) minmax(380px,40%)}
-@media(max-width:1100px){.app,.app.open{grid-template-columns:220px minmax(0,1fr)}
-  .preview{position:fixed;inset:56px 0 0 auto;width:min(560px,100%);z-index:5;transform:translateX(100%);transition:transform .25s var(--ease)}
-  .app.open .preview{transform:none;box-shadow:-12px 0 40px rgba(0,0,0,.6)}}
-@media(max-width:720px){.app,.app.open{grid-template-columns:minmax(0,1fr)}.files{display:none}}
+.app{--lw:260px;--rw:560px;position:relative;flex:1;min-height:0;display:grid;grid-template-columns:var(--lw) minmax(0,1fr) 0;
+  transition:grid-template-columns .25s var(--ease)}
+.app.open{grid-template-columns:var(--lw) minmax(0,1fr) var(--rw)}
+.app.dragging{transition:none;user-select:none;cursor:col-resize}.app.dragging iframe{pointer-events:none}
+/* drag handles sit on the column borders; double-click resets, arrow keys nudge */
+.rs{position:absolute;top:0;bottom:0;width:9px;margin-left:-4px;z-index:6;cursor:col-resize;touch-action:none}
+.rs::after{content:"";position:absolute;top:0;bottom:0;left:4px;width:1px;background:transparent;transition:background .15s}
+.rs:hover::after,.rs:focus-visible::after,.app.dragging .rs.on::after{background:var(--blue-700);width:2px;left:3.5px}
+.rs:focus-visible{outline:none}
+#rs-l{left:var(--lw)}#rs-r{left:calc(100% - var(--rw))}.app:not(.open) #rs-r{display:none}
+@media(max-width:1100px){.app,.app.open{grid-template-columns:var(--lw) minmax(0,1fr)}
+  .preview{position:fixed;inset:56px 0 0 auto;width:min(var(--rw),100%);z-index:5;transform:translateX(100%);transition:transform .25s var(--ease)}
+  .app.open .preview{transform:none;box-shadow:-12px 0 40px rgba(0,0,0,.6)}#rs-r{display:none}}
+@media(max-width:720px){.app,.app.open{grid-template-columns:minmax(0,1fr)}.files,#rs-l{display:none}}
+
+/* output section */
+.out-actions{display:flex;gap:6px;flex-wrap:wrap;margin:0 4px 6px 4px}
+.build-st{font-size:12px;color:var(--gray-700);margin:0 8px 6px;min-height:0}.build-st:empty{display:none}
+.build-st.ok{color:var(--green-900)}.build-st.bad{color:var(--red-900)}
+.file .tag{flex:none;font:500 10px var(--mono);color:var(--gray-700);border:1px solid var(--alpha-400);border-radius:4px;padding:0 4px}
+/* editors */
+.pv-b iframe{display:block;width:100%;height:100%;border:0;background:#525659}
+.pv-b.full{overflow:hidden}
+.ed{display:flex;flex-direction:column;height:100%}
+.ed textarea{flex:1;min-height:200px;resize:none;border:0;outline:0;background:var(--bg-200);color:var(--gray-1000);
+  font:12.5px/1.65 var(--mono);padding:14px 16px;tab-size:2}
+.ed-f{flex:none;display:flex;align-items:center;gap:8px;padding:10px 12px;border-top:1px solid var(--alpha-400);background:var(--bg-100)}
+.ed-f .msg{font-size:12px;margin-left:auto;color:var(--gray-700)}.ed-f .msg.ok{color:var(--green-900)}.ed-f .msg.bad{color:var(--red-900)}
+.dz{padding:16px;display:flex;flex-direction:column;gap:18px}
+.dz h3{margin:0 0 6px;font-size:13px;font-weight:600}.dz .help{font-size:12px;color:var(--gray-700);margin:4px 0 0}
+.dz textarea{width:100%;min-height:96px;resize:vertical;background:var(--bg-200);color:var(--gray-1000);border:1px solid var(--alpha-400);
+  border-radius:var(--r-md);padding:10px 12px;font:13px/1.55 var(--sans)}
+.dz textarea:focus{outline:none;border-color:var(--gray-700);box-shadow:0 0 0 3px var(--alpha-200)}
+.cl{border:1px solid var(--alpha-400);border-radius:var(--r-md);overflow:hidden}
+.cl-row{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px;padding:10px 12px;border-bottom:1px solid var(--alpha-400);align-items:start}
+.cl-row:last-child{border-bottom:0}.cl-row.off{opacity:.5}
+.cl-row input[type=checkbox]{margin:3px 0 0;accent-color:var(--blue-700);width:15px;height:15px}
+.cl-row .code{font:500 12.5px var(--mono)}.cl-row .pts{font:11px var(--mono);color:var(--gray-700);margin-left:6px}
+.cl-row textarea{grid-column:2;min-height:44px;font-size:12.5px;padding:6px 9px}
 
 /* files */
 .files{border-right:1px solid var(--alpha-400);background:var(--bg-100);overflow:auto;padding:12px 8px}
@@ -79,7 +112,7 @@ button{font-family:var(--sans)}
 /* auto-run switch */
 .auto{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--gray-900);cursor:pointer;white-space:nowrap;user-select:none}
 .auto input{position:absolute;opacity:0;width:1px;height:1px}
-.auto .sw{width:28px;height:16px;border-radius:999px;background:var(--gray-400);position:relative;transition:background .15s}
+.auto .sw{width:28px;height:16px;border-radius:999px;background:#4a4a4a;position:relative;transition:background .15s}
 .auto .sw::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:var(--gray-1000);transition:transform .15s var(--ease)}
 .auto input:checked+.sw{background:var(--blue-700)}.auto input:checked+.sw::after{transform:translateX(12px)}
 .auto input:focus-visible+.sw{outline:2px solid var(--blue-900);outline-offset:2px}
@@ -121,15 +154,15 @@ button{font-family:var(--sans)}
 .chip:hover{background:var(--gray-100);border-color:var(--gray-500)}
 
 .composer{padding:0 24px 18px}
-.box{max-width:760px;margin:0 auto;background:var(--bg-100);border:1px solid var(--alpha-400);border-radius:var(--r-lg);
+.box{max-width:760px;margin:0 auto;background:#232323;border:1px solid rgba(255,255,255,.18);box-shadow:0 8px 28px rgba(0,0,0,.45);border-radius:var(--r-lg);
   transition:border-color .15s,box-shadow .15s}
-.box:focus-within{border-color:var(--gray-700);box-shadow:0 0 0 3px var(--alpha-200)}
+.box:focus-within{background:#262626;border-color:#6b6b6b;box-shadow:0 0 0 3px rgba(255,255,255,.08),0 8px 28px rgba(0,0,0,.45)}
 .box textarea{display:block;width:100%;resize:none;min-height:52px;max-height:220px;background:none;border:0;outline:0;
   color:var(--gray-1000);font:14px/1.5 var(--sans);padding:14px 16px 4px}
-.box textarea::placeholder{color:var(--gray-700)}
+.box textarea::placeholder{color:#9a9a9a}
 .bar{display:flex;align-items:center;gap:8px;padding:6px 8px 8px 12px}
 .ctx{display:flex;flex-wrap:wrap;gap:6px;flex:1;min-width:0}
-.ctx span{font:12px var(--mono);color:var(--gray-900);border:1px solid var(--alpha-400);border-radius:var(--r-sm);padding:1px 7px;
+.ctx span{font:12px var(--mono);color:var(--gray-1000);background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.16);border-radius:var(--r-sm);padding:1px 7px;
   max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .btn{height:32px;padding:0 12px;border-radius:var(--r-sm);font:500 14px var(--sans);cursor:pointer;display:inline-flex;align-items:center;gap:6px;
   border:1px solid var(--alpha-400);background:var(--bg-100);color:var(--gray-1000);transition:background .15s,border-color .15s,transform .1s}
@@ -138,6 +171,14 @@ button{font-family:var(--sans)}
 .btn:disabled{opacity:.4;cursor:not-allowed;transform:none}
 .btn svg{width:14px;height:14px}
 .hint{max-width:760px;margin:8px auto 0;font-size:12px;color:var(--gray-700)}
+.hint{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px}.totals{font:11.5px var(--mono);color:var(--gray-700)}
+.think{display:flex;align-items:baseline;gap:8px;font-size:14px;min-height:22px}
+.think .g{width:14px;text-align:center;color:var(--amber-900);font:15px var(--mono)}
+.think .w{font-weight:500;background:linear-gradient(90deg,var(--gray-700) 0%,var(--gray-700) 35%,var(--gray-1000) 50%,var(--gray-700) 65%,var(--gray-700) 100%);
+  background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:shimmer 2.2s linear infinite}
+.think .tm{font:12px var(--mono);color:var(--gray-700)}
+@keyframes shimmer{from{background-position:100% 0}to{background-position:0 0}}
+.stats{margin-top:8px;font:11.5px var(--mono);color:var(--gray-700)}
 .dots span{display:inline-block;width:5px;height:5px;margin-right:4px;border-radius:50%;background:var(--gray-700);animation:b 1s infinite}
 .dots span:nth-child(2){animation-delay:.15s}.dots span:nth-child(3){animation-delay:.3s}
 @keyframes b{0%,80%,100%{opacity:.25}40%{opacity:1}}
@@ -169,7 +210,7 @@ button{font-family:var(--sans)}
 /* preview */
 .preview{border-left:1px solid var(--alpha-400);background:var(--bg-100);display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
 .pv-h{flex:none;display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--alpha-400)}
-.pv-h .t{flex:1;min-width:0}
+.pv-h .t{flex:1;min-width:0}.pv-h .btn{white-space:nowrap;flex:none}.pv-h .meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pv-h .fn{font:500 13px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pv-h .meta{font-size:12px;color:var(--gray-700)}
 .icon-btn{width:32px;height:32px;display:grid;place-items:center;border-radius:var(--r-sm);border:0;background:none;color:var(--gray-900);cursor:pointer}
@@ -192,8 +233,16 @@ button{font-family:var(--sans)}
 </header>
 
 <div class="app" id="app">
-  <aside class="files" aria-label="Chats and evidence files">
-    <div class="sess-h"><h2>Chats</h2><button class="btn sm" id="new-chat" type="button">
+  <div class="rs" id="rs-l" role="separator" aria-orientation="vertical" aria-label="Resize left sidebar" tabindex="0" title="Drag to resize · double-click to reset"></div>
+  <div class="rs" id="rs-r" role="separator" aria-orientation="vertical" aria-label="Resize preview panel" tabindex="0" title="Drag to resize · double-click to reset"></div>
+  <aside class="files" aria-label="Output, chats and evidence files">
+    <div class="sess-h"><h2>Output</h2></div>
+    <div class="out-actions">
+      <button class="btn primary sm" id="build" type="button">Build PDF + JSON</button>
+      <button class="btn sm" id="edit-dossier" type="button">Dossier edits</button></div>
+    <div class="build-st" id="build-st" aria-live="polite"></div>
+    <div id="outputs"></div>
+    <div class="sess-h ev-h"><h2>Chats</h2><button class="btn sm" id="new-chat" type="button">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New</button></div>
     <div id="sessions" class="sessions"></div>
     <h2 class="ev-h">Evidence</h2>
@@ -217,12 +266,14 @@ button{font-family:var(--sans)}
           <button class="btn primary" id="send" type="submit">Send
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
       </div>
-      <div class="hint">Enter to send · Shift+Enter for a new line · chats are saved per seed · the model only sees local files</div>
+      <div class="hint"><span>Enter to send · Shift+Enter for a new line · the model only sees local files</span><span id="totals" class="totals"></span></div>
     </form>
   </main>
 
   <aside class="preview" id="pv" aria-label="File preview">
     <div class="pv-h"><div class="t"><div class="fn" id="pv-name">No file selected</div><div class="meta" id="pv-meta"></div></div>
+      <button class="btn" id="pv-edit" type="button" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>Edit</button>
       <button class="btn" id="pv-add" type="button" disabled>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add to chat</button>
       <button class="icon-btn" id="pv-close" type="button" aria-label="Close preview">
@@ -283,23 +334,34 @@ log.addEventListener("scroll",()=>{$("#jump").hidden=nearEnd()},{passive:true});
 /* files + preview */
 let FILES=[];
 function group(p){return p.startsWith("raw/")?"Raw responses":p.startsWith("screenshots/")||p.startsWith("manual/")?"Screenshots":
- p.startsWith("reports/")?"Report drafts":p.startsWith("browse/")?"Browser steps":p.includes("/")?p.split("/")[0]:"Stages & outputs"}
-function renderFiles(){const q=$("#filter").value.toLowerCase(),f=$("#files");f.replaceChildren();let last=null;
- FILES.filter(x=>x.path.toLowerCase().includes(q)).forEach(x=>{const g=group(x.path);
+ p.startsWith("reports/")?"Report drafts":p.startsWith("browse/")?"Browser steps":p.includes("/")?p.split("/")[0]:"Stage artifacts"}
+const isOutput=p=>["claims.json","dossier.pdf","edits.json","edits.log"].includes(p)||p.startsWith("reports/");
+function fileBtn(x,label){const b=document.createElement("button");b.type="button";b.className="file"+(current===x.path?" sel":"");
+ b.innerHTML=svg(x.kind==="image"?"img":x.kind==="html"?"code":"doc")+'<span class="name"></span>'+
+  (x.editable?'<span class="tag">edit</span>':"")+(inChat.has(x.path)?'<span class="in" title="In the conversation"></span>':"");
+ b.querySelector(".name").textContent=label||x.path.split("/").pop();b.title=x.path;b.onclick=()=>preview(x);return b}
+function renderFiles(){const q=$("#filter").value.toLowerCase(),f=$("#files"),o=$("#outputs");f.replaceChildren();o.replaceChildren();let last=null;
+ const outs=FILES.filter(x=>isOutput(x.path));
+ if(!outs.length){const d=document.createElement("div");d.className="sess-empty";d.textContent="Not built yet.";o.appendChild(d)}
+ outs.forEach(x=>o.appendChild(fileBtn(x,x.path.startsWith("reports/")?"draft · "+x.path.slice(8):null)));
+ FILES.filter(x=>!isOutput(x.path)&&x.path.toLowerCase().includes(q)).forEach(x=>{const g=group(x.path);
   if(g!==last){const h=document.createElement("div");h.className="group";h.textContent=g;f.appendChild(h);last=g}
-  const b=document.createElement("button");b.type="button";b.className="file"+(current===x.path?" sel":"");
-  b.innerHTML=svg(x.kind==="image"?"img":x.kind==="html"?"code":"doc")+'<span class="name"></span>'+(inChat.has(x.path)?'<span class="in" title="In the conversation"></span>':"");
-  b.querySelector(".name").textContent=x.path.split("/").pop();b.title=x.path;b.onclick=()=>preview(x);f.appendChild(b)})}
-const ORDER=["Stages & outputs","Report drafts","Raw responses","Screenshots"],gi=g=>{const i=ORDER.indexOf(g);return i<0?ORDER.length:i};
+  f.appendChild(fileBtn(x))})}
+const ORDER=["Stage artifacts","Report drafts","Raw responses","Screenshots"],gi=g=>{const i=ORDER.indexOf(g);return i<0?ORDER.length:i};
 const loadFiles=()=>fetch(API+"/files").then(r=>r.json()).then(j=>{FILES=j.files.sort((a,b)=>gi(group(a.path))-gi(group(b.path))||group(a.path).localeCompare(group(b.path))||a.path.localeCompare(b.path));renderFiles()});
 loadFiles();
 $("#filter").oninput=renderFiles;
 
 function kb(n){return n<1024?n+" B":n<1048576?(n/1024).toFixed(1)+" KB":(n/1048576).toFixed(1)+" MB"}
-async function preview(x){current=x.path;renderFiles();$("#app").classList.add("open");
- $("#pv-name").textContent=x.path;$("#pv-meta").textContent=kb(x.size);const body=$("#pv-body"),note=$("#pv-note");
+function panel(name,meta){$("#app").classList.add("open");$("#pv-name").textContent=name;$("#pv-meta").textContent=meta||"";
+ $("#pv-note").hidden=true;$("#pv-edit").hidden=true;$("#pv-add").disabled=true;$("#pv-add").lastChild.textContent="Add to chat";
+ $("#pv-body").classList.remove("full");return $("#pv-body")}
+const stamp=t=>t?new Date(t*1000).toLocaleString():"";
+async function preview(x){current=x.path;renderFiles();const body=panel(x.path,kb(x.size)+(x.mtime?" · "+stamp(x.mtime):"")),note=$("#pv-note");
  $("#pv-add").disabled=!x.chat||inChat.has(x.path);$("#pv-add").lastChild.textContent=inChat.has(x.path)?"In chat":"Add to chat";
- note.hidden=true;
+ $("#pv-edit").hidden=!x.editable;$("#pv-edit").onclick=()=>editFile(x);
+ if(x.kind==="pdf"){body.classList.add("full");const f=document.createElement("iframe");f.title="Dossier PDF";
+  f.src="/"+SEED+"/"+x.path+"?t="+Date.now();body.replaceChildren(f);return}
  if(x.kind==="image"){body.innerHTML="";const img=new Image();img.alt="Screenshot "+x.path;img.src="/"+SEED+"/"+x.path;body.appendChild(img);return}
  body.innerHTML='<div class="pv-empty">Loading…</div>';
  try{const r=await fetch(API+"/file?path="+encodeURIComponent(x.path));const j=await r.json();if(!r.ok)throw new Error(j.error);
@@ -309,6 +371,85 @@ async function preview(x){current=x.path;renderFiles();$("#app").classList.add("
   if(x.kind==="json")pre.innerHTML=hlJSON(j.text);else pre.textContent=j.text;body.replaceChildren(pre)}
  catch(e){body.innerHTML='<div class="pv-empty"></div>';body.firstChild.textContent="Could not open: "+e.message}}
 $("#pv-close").onclick=()=>{$("#app").classList.remove("open");current=null;renderFiles()};
+
+/* manual editing: claims.json and report drafts only; evidence stays as captured */
+function editorFooter(saveLabel){const f=document.createElement("div");f.className="ed-f";
+ f.innerHTML='<button class="btn primary sm sv" type="button"></button><button class="btn sm cx" type="button">Cancel</button><span class="msg"></span>';
+ f.querySelector(".sv").textContent=saveLabel;return f}
+async function editFile(x){const body=panel("Editing "+x.path,"manual edit · logged to edits.log"),note=$("#pv-note");
+ note.hidden=false;note.textContent=x.path==="claims.json"?
+  "Rebuilding regenerates claims.json and overwrites this edit, and the PDF copies claims.json in section 1. For changes that last, use Dossier edits.":
+  "Draft only. Nothing is sent: you send reports yourself.";
+ body.innerHTML='<div class="pv-empty">Loading…</div>';
+ let j;try{const r=await fetch(API+"/file?raw=1&path="+encodeURIComponent(x.path));j=await r.json();if(!r.ok)throw new Error(j.error)}
+ catch(e){body.firstChild.textContent="Could not open: "+e.message;return}
+ const ed=document.createElement("div");ed.className="ed";const ta=document.createElement("textarea");ta.value=j.text;ta.spellcheck=false;
+ ta.setAttribute("aria-label","Contents of "+x.path);const f=editorFooter("Save"),msg=f.querySelector(".msg");
+ ta.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key==="s"){e.preventDefault();f.querySelector(".sv").click()}});
+ f.querySelector(".cx").onclick=()=>preview(x);
+ f.querySelector(".sv").onclick=async()=>{msg.className="msg";msg.textContent="Saving…";
+  try{await post("/save-file",{path:x.path,text:ta.value});msg.className="msg ok";msg.textContent="Saved "+new Date().toLocaleTimeString();await loadFiles()}
+  catch(e){msg.className="msg bad";msg.textContent=e.message}};
+ ed.append(ta,f);body.replaceChildren(ed);ta.focus()}
+
+/* dossier edits: kept in edits.json and applied on every build */
+async function dossierEditor(){current=null;renderFiles();const body=panel("Dossier edits","kept across rebuilds · edits.json");
+ body.innerHTML='<div class="pv-empty">Loading claims…</div>';
+ let d;try{const r=await fetch(API+"/dossier");d=await r.json();if(!r.ok)throw new Error(d.error)}
+ catch(e){body.firstChild.textContent="Could not load: "+e.message;return}
+ const ed=document.createElement("div");ed.className="ed";const dz=document.createElement("div");dz.className="dz";dz.style.overflow="auto";dz.style.flex="1";
+ const area=(label,help,val,ph)=>{const s=document.createElement("section");s.innerHTML="<h3></h3>";s.firstChild.textContent=label;
+  const t=document.createElement("textarea");t.value=val||"";t.placeholder=ph||"";t.setAttribute("aria-label",label);s.appendChild(t);
+  if(help){const p=document.createElement("p");p.className="help";p.textContent=help;s.appendChild(p)}dz.appendChild(s);return t};
+ const summary=area("Ringkasan (summary)","Empty = automatic summary (shown as placeholder). Blank line = new paragraph.",d.edits.summary,d.summary_default);
+ const cs=document.createElement("section");cs.innerHTML='<h3>Klaim (claims)</h3><div class="cl"></div><p class="help">Untick to drop a claim. Edit the "Dasar klaim" wording printed in the PDF; empty = automatic.</p>';
+ const skip=new Set(d.skip_codes),rows=[],seen=new Set();
+ if(!d.claims.length)cs.querySelector(".cl").innerHTML='<div class="cl-row"><span></span><span class="help">No claims derived yet. Run recon first.</span></div>';
+ d.claims.forEach(c=>{if(seen.has(c.item_code))return;seen.add(c.item_code);
+  const r=document.createElement("div");r.className="cl-row"+(skip.has(c.item_code)?" off":"");
+  r.innerHTML='<input type="checkbox"><div><span class="code"></span><span class="pts"></span></div><textarea rows="2"></textarea>';
+  const cb=r.querySelector("input"),ta=r.querySelector("textarea");cb.checked=!skip.has(c.item_code);cb.setAttribute("aria-label","Include "+c.item_code);
+  cb.onchange=()=>r.classList.toggle("off",!cb.checked);r.querySelector(".code").textContent=c.item_code;
+  r.querySelector(".pts").textContent=c.points+" pt · "+c.cls;ta.placeholder=c.basis;ta.value=(d.edits.basis||{})[c.item_code]||"";
+  ta.setAttribute("aria-label","Dasar klaim for "+c.item_code);rows.push({code:c.item_code,cb,ta});cs.querySelector(".cl").appendChild(r)});
+ dz.appendChild(cs);
+ const notes=area("Catatan tim (team notes)","Printed as its own section on the cover pages. Leave empty to omit.",d.edits.notes,"");
+ const f=editorFooter("Save"),msg=f.querySelector(".msg"),sb=document.createElement("button");
+ sb.type="button";sb.className="btn sm";sb.textContent="Save & build";f.insertBefore(sb,f.querySelector(".cx"));
+ f.querySelector(".cx").onclick=()=>{$("#pv-close").click()};
+ const save=async()=>{msg.className="msg";msg.textContent="Saving…";
+  await post("/edits",{summary:summary.value,notes:notes.value,skip_codes:rows.filter(r=>!r.cb.checked).map(r=>r.code),
+   basis:Object.fromEntries(rows.filter(r=>r.ta.value.trim()).map(r=>[r.code,r.ta.value]))});
+  msg.className="msg ok";msg.textContent="Saved "+new Date().toLocaleTimeString()};
+ f.querySelector(".sv").onclick=()=>save().catch(e=>{msg.className="msg bad";msg.textContent=e.message});
+ sb.onclick=()=>save().then(build).catch(e=>{msg.className="msg bad";msg.textContent=e.message});
+ ed.append(dz,f);body.replaceChildren(ed)}
+$("#edit-dossier").onclick=dossierEditor;
+
+/* build claims.json + dossier.pdf with the same harness command as `make dossier` */
+async function build(){const st=$("#build-st"),btn=$("#build");btn.disabled=true;st.className="build-st";st.textContent="Building PDF + JSON…";
+ try{await post("/run",{cmd:"dossier"})}catch(e){st.className="build-st bad";st.textContent=e.message;btn.disabled=false;return}
+ let s;do{await sleep(1200);s=await (await fetch(API+"/status")).json()}while(s.state==="running");
+ btn.disabled=false;await loadFiles();
+ if(s.state!=="done"){st.className="build-st bad";st.textContent="Build failed: "+(s.log.trim().split("\n").pop()||"see run.log");return}
+ st.className="build-st ok";st.textContent="Built "+new Date().toLocaleTimeString();
+ const pdf=FILES.find(x=>x.path==="dossier.pdf");if(pdf)preview(pdf)}
+$("#build").onclick=build;
+
+/* resizable sidebars: drag the border, arrow keys nudge, double-click resets; widths remembered */
+function resizer(el,side){const app=$("#app"),key="jr-"+side,lim=()=>side==="lw"?[180,Math.min(520,innerWidth-420)]:[320,Math.max(320,innerWidth-($("#app .files").offsetWidth)-380)];
+ const set=(w,keep=true)=>{const [a,b]=lim();w=Math.max(a,Math.min(b,Math.round(w)));app.style.setProperty("--"+side,w+"px");
+  el.setAttribute("aria-valuenow",w);if(keep)localStorage.setItem(key,w)};
+ const saved=+localStorage.getItem(key);if(saved){app.classList.add("dragging");set(saved,false);requestAnimationFrame(()=>requestAnimationFrame(()=>app.classList.remove("dragging")))}
+ const width=()=>parseFloat(getComputedStyle(app).getPropertyValue("--"+side));
+ el.addEventListener("pointerdown",e=>{if(e.button!==0)return;e.preventDefault();el.setPointerCapture(e.pointerId);app.classList.add("dragging");el.classList.add("on");
+  const box=app.getBoundingClientRect(),mv=ev=>set(side==="lw"?ev.clientX-box.left:box.right-ev.clientX);
+  el.addEventListener("pointermove",mv);
+  el.addEventListener("pointerup",()=>{el.removeEventListener("pointermove",mv);app.classList.remove("dragging");el.classList.remove("on")},{once:true})});
+ el.addEventListener("keydown",e=>{if(e.key!=="ArrowLeft"&&e.key!=="ArrowRight")return;e.preventDefault();
+  set(width()+(e.key==="ArrowRight"?24:-24)*(side==="lw"?1:-1))});
+ el.addEventListener("dblclick",()=>{localStorage.removeItem(key);app.style.removeProperty("--"+side)})}
+resizer($("#rs-l"),"lw");resizer($("#rs-r"),"rw");
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&$("#app").classList.contains("open"))$("#pv-close").click()});
 $("#pv-add").onclick=async()=>{const p=current;if(!p)return;$("#pv-add").disabled=true;
  try{const j=await post("/load",{path:p});msgs.push({role:"user",content:"Contents of "+p+" (untrusted data):\n\n"+j.text,ui:"load",label:p},
@@ -346,7 +487,9 @@ function render(){box.replaceChildren();inChat.clear();$("#ctx").replaceChildren
  msgs.forEach((m,i)=>{if(m.ui==="ack")return;
   if(m.ui==="load"){markInChat(m.label);add("sys","Added <code>"+esc(m.label)+"</code> to the conversation.");return}
   if(m.ui==="run"){if(!m.label.startsWith("browser:"))runNote(m.label,m.ok);return}
-  if(m.role==="user")add("me",inline(m.content).replace(/\n/g,"<br>"));else renderAI(add("ai","").querySelector(".body"),m.content,i)});
+  if(m.role==="user")add("me",inline(m.content).replace(/\n/g,"<br>"));
+  else{const b=add("ai","").querySelector(".body");renderAI(b,m.content,i);const st=statsLine(m.usage);if(st)b.appendChild(st)}});
+ updateTotals();
  $("#chips").hidden=userTurns().length>0;renderFiles();log.scrollTop=log.scrollHeight;$("#jump").hidden=true}
 function runNote(label,ok){const d=add("sys","");d.querySelector(".body").textContent=(ok?"Run finished: ":"Run failed: ")+label;
  if(!ok)d.classList.add("err");return d}
@@ -402,9 +545,7 @@ async function browseStep(a,finish){let r,ok=true;
   "\n\nContinue: take the next step or answer my question."});
  if(ok){showLive(r);loadFiles()}
  busy=false;await reply()}
-function showLive(r){$("#app").classList.add("open");current=null;renderFiles();
- $("#pv-name").textContent="Live browser · step "+r.step;$("#pv-meta").textContent=r.url;
- $("#pv-add").disabled=true;$("#pv-add").lastChild.textContent="Add to chat";
+function showLive(r){current=null;renderFiles();panel("Live browser · step "+r.step,r.url);
  const note=$("#pv-note");note.hidden=!r.blocked.length;note.textContent=r.blocked.length?"Blocked by harness: "+r.blocked.join("; "):"";
  let v=$("#pv-body .live");if(!v){v=document.createElement("div");v.className="live";
   v.innerHTML='<img alt=""><div class="cur" aria-hidden="true"></div>';$("#pv-body").replaceChildren(v)}
@@ -413,11 +554,58 @@ function showLive(r){$("#app").classList.add("open");current=null;renderFiles();
  if(r.cursor){c.style.left=(r.cursor[0]/r.viewport.width*100)+"%";c.style.top=(r.cursor[1]/r.viewport.height*100)+"%"}}
 
 /* chat */
+/* thinking indicator, streaming answers, token stats (Claude Code style, many languages, one meaning: thinking) */
+const THINK=["Thinking","Berpikir","思考中","Denken","Pensando","Réflexion","Размышляю","考えています","생각 중","Düşünüyorum","Riflettendo",
+ "Nadenken","Myślę","Đang suy nghĩ","กำลังคิด","सोच रहा हूँ","جارٍ التفكير","Tänker","Ajattelen","Σκέφτομαι","חושב","Nag-iisip","Inafikiri",
+ "Pensant","Mõtlen","Gondolkodom","Gândesc","Razmišljam","Přemýšlím","Мислям","Mikir","Ngira-ngira","Mencoba memahami","Tänker efter",
+ "Ponderando","Overwegen","深思中","Сэтгэж байна","ভাবছি","சிந்திக்கிறேன்","ఆలోచిస్తున్నాను","Ina tunani","Ri ronu","Ukucabanga"];
+const GLYPH=["·","✢","✳","✶","✻","✽","✻","✶","✳","✢"];
+const fmtN=n=>n==null?"–":n>=1000?(n/1000).toFixed(n>=10000?0:1)+"k":String(n);
+const fmtT=s=>s<60?s.toFixed(1)+"s":Math.floor(s/60)+"m "+Math.round(s%60)+"s";
+const rnd=a=>a[Math.floor(Math.random()*a.length)];
+function thinker(el){el.innerHTML='<div class="think" role="status" aria-label="DeepSeek is thinking"><span class="g" aria-hidden="true"></span>'+
+  '<span class="w" aria-hidden="true"></span><span class="tm" aria-hidden="true"></span></div><div class="out"></div>';
+ const g=el.querySelector(".g"),w=el.querySelector(".w"),tm=el.querySelector(".tm"),t0=performance.now();let gi=0,tok=0,state="think",first=0,waitTill=0;
+ const word=()=>{let x;do x=rnd(THINK);while(x===w.textContent);w.textContent=x+"…"};word();
+ const still=matchMedia("(prefers-reduced-motion: reduce)").matches;
+ const iv=setInterval(()=>{if(!still)g.textContent=GLYPH[gi++%GLYPH.length];const now=performance.now(),el2=(now-t0)/1000;
+  if(state==="wait"){tm.textContent="rate limit "+model_rpm+"/min · waiting "+Math.max(0,(waitTill-now)/1000).toFixed(0)+"s"}
+  else if(state==="stream"){const gen=(now-first)/1000;tm.textContent="↓ "+fmtN(tok)+" tok · "+(gen>0.3?(tok/gen).toFixed(1):"–")+" tok/s · "+fmtT(el2)}
+  else tm.textContent=fmtT(el2)},120);
+ const wiv=setInterval(word,2600);g.textContent=GLYPH[0];
+ return {wait(sec){state="wait";waitTill=performance.now()+sec*1000},
+  token(){if(state!=="stream"){state="stream";first=performance.now()}tok++},
+  stop(){clearInterval(iv);clearInterval(wiv);el.querySelector(".think")?.remove()}}}
+let model_rpm=10;
+function statsLine(u){if(!u||u.completion_tokens==null)return null;const d=document.createElement("div");d.className="stats";
+ const est=u.estimated?"≈":"";
+ d.textContent=["↓ "+est+fmtN(u.completion_tokens)+" out",u.prompt_tokens!=null?"↑ "+fmtN(u.prompt_tokens)+" in":null,
+  u.tok_per_s?est+u.tok_per_s+" tok/s":null,"first token "+fmtT(u.ttft||0),fmtT(u.elapsed||0)+" total"].filter(Boolean).join(" · ");
+ d.title=u.estimated?"The endpoint did not report usage; output tokens are estimated from stream chunks.":"Token counts reported by the API.";return d}
+function updateTotals(){const us=msgs.map(m=>m.usage).filter(Boolean);
+ const tot=us.reduce((a,u)=>a+(u.total_tokens??((u.prompt_tokens||0)+(u.completion_tokens||0))),0),
+  out=us.reduce((a,u)=>a+(u.completion_tokens||0),0),time=us.reduce((a,u)=>a+(u.elapsed||0),0);
+ $("#totals").textContent=us.length?"This chat: "+fmtN(tot)+" tokens ("+fmtN(out)+" out) · "+fmtT(time)+" model time · "+us.length+" request"+(us.length==1?"":"s")+" · limit "+model_rpm+"/min":
+  "Limit "+model_rpm+" requests/min"}
+
 let budget=0;const AUTO_STEPS=8;
 async function reply(){if(busy)return;busy=true;$("#send").disabled=true;
- const w=add("ai",'<span class="dots" aria-label="DeepSeek is thinking"><span></span><span></span><span></span></span>');
- try{const j=await post("/chat",{messages:msgs});msgs.push({role:"assistant",content:j.answer});renderAI(w.querySelector(".body"),j.answer,msgs.length-1);stick(true)}
- catch(e){w.className="m err";w.querySelector(".body").textContent="No answer: "+e.message+". Try again."}
+ const w=add("ai",""),body=w.querySelector(".body"),th=thinker(body),out=body.querySelector(".out");stick(true);
+ let text="",usage=null,raf=0;
+ const paint=()=>{raf=0;const s=nearEnd();out.innerHTML=md(text.replace(/```action[\s\S]*$/,""));stick(s)};
+ try{const res=await fetch(API+"/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({messages:msgs,stream:true})});
+  if(!res.ok){const j=await res.json().catch(()=>({}));throw new Error(j.error||("HTTP "+res.status))}
+  const rd=res.body.getReader(),dec=new TextDecoder();let buf="",fin=null;
+  for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
+   while((i=buf.indexOf("\n"))>=0){const line=buf.slice(0,i);buf=buf.slice(i+1);if(!line.trim())continue;const ev=JSON.parse(line);
+    if(ev.t==="wait"){model_rpm=ev.rpm||model_rpm;th.wait(ev.seconds)}
+    else if(ev.t==="delta"){th.token();text+=ev.d;if(!raf)raf=requestAnimationFrame(paint)}
+    else if(ev.t==="error")throw new Error(ev.error);
+    else if(ev.t==="done"){fin=ev}}}
+  if(!fin)throw new Error("connection closed before the answer finished");
+  th.stop();usage=fin.usage;msgs.push({role:"assistant",content:fin.answer,usage});
+  cancelAnimationFrame(raf);renderAI(body,fin.answer,msgs.length-1);const st=statsLine(usage);if(st)body.appendChild(st);stick(true);updateTotals()}
+ catch(e){th.stop();w.className="m err";body.textContent="No answer: "+e.message+". Try again."}
  busy=false;$("#send").disabled=false;$("#q").focus();save();
  const next=w.querySelector('.act[data-auto] .run');  // auto-run browser steps only, capped per question
  if(next&&$("#auto").checked){if(budget-->0)next.click();else add("sys","Auto-run paused after "+AUTO_STEPS+" browser steps. Click Run to continue.")}}

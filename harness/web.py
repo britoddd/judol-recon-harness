@@ -1,6 +1,7 @@
 """Local web UI: evidence browser + DeepSeek chat per seed. Stdlib only.
 Binds inside the container; the Makefile publishes it on the VM's 127.0.0.1 only (reach it through an SSH tunnel).
 It never contacts a target: the model sees only local evidence files, same as `make ask`."""
+import hashlib
 import json
 import mimetypes
 import re
@@ -10,7 +11,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import chat, inputs, live, model, vault, webpages
+from . import chat, dossier, inputs, live, model, vault, webpages
+from . import claims as C
 from .net import utcnow
 from .parsers import normalize_domain, redact
 
@@ -26,24 +28,88 @@ def file_list(seed: str) -> list[dict]:
     out = []
     for p in sorted(base.rglob("*")):
         ext = p.suffix.lower()
-        if not p.is_file() or p.name == "dashboard.html" or p.relative_to(base).parts[0] == "chats" or ext not in TEXT_EXT + IMG_EXT:
+        if not p.is_file() or p.name in ("dashboard.html", ".layout.pdf") or p.relative_to(base).parts[0] == "chats" \
+                or ext not in TEXT_EXT + IMG_EXT + (".pdf",):
             continue
-        kind = "image" if ext in IMG_EXT else "json" if ext in (".json", ".jsonl") else "html" if ext == ".html" else "text"
-        out.append({"path": p.relative_to(base).as_posix(), "size": p.stat().st_size, "kind": kind, "chat": kind != "image"})
+        rel = p.relative_to(base).as_posix()
+        kind = "image" if ext in IMG_EXT else "pdf" if ext == ".pdf" else "json" if ext in (".json", ".jsonl") \
+            else "html" if ext == ".html" else "text"
+        out.append({"path": rel, "size": p.stat().st_size, "kind": kind, "chat": kind not in ("image", "pdf"),
+                    "mtime": p.stat().st_mtime, "editable": editable(rel)})
     return out
 
 
-def preview(seed: str, rel: str) -> dict | None:
-    """Text for the preview pane: redacted like chat context, never rendered as HTML by the page."""
+def editable(rel: str) -> bool:
+    """Only outputs the team writes are editable. Evidence (stage JSON, raw, screenshots, logs) never is."""
+    return rel == "claims.json" or (rel.startswith("reports/") and rel.endswith(".txt") and rel.count("/") == 1)
+
+
+def preview(seed: str, rel: str, raw: bool = False) -> dict | None:
+    """Text for the preview pane: redacted like chat context, never rendered as HTML by the page.
+    raw=True (editable outputs only) returns the exact text so saving an edit never writes masked values back."""
     p = chat.safe_path(seed, rel)
-    if not p or p.suffix.lower() not in TEXT_EXT:
+    if not p or p.suffix.lower() not in TEXT_EXT or (raw and not editable(rel)):
         return None
-    text = redact(p.read_text(encoding="utf-8", errors="replace"))
-    return {"text": text[:PREVIEW_MAX], "truncated": len(text) > PREVIEW_MAX}
+    text = p.read_text(encoding="utf-8", errors="replace")
+    text = text if raw else redact(text)
+    return {"text": text if raw else text[:PREVIEW_MAX], "truncated": not raw and len(text) > PREVIEW_MAX}
+
+
+def save_output(seed: str, rel: str, text: str) -> str | None:
+    """Manual edit of claims.json or a report draft. Returns an error or None. Every edit is logged."""
+    if not editable(rel):
+        return "only claims.json and report drafts can be edited; evidence stays as captured"
+    p = vault.ddir(seed) / rel
+    if rel == "claims.json":
+        try:
+            j = json.loads(text)
+        except ValueError as e:
+            return f"not valid JSON: {e}"
+        need = {"submission_id", "team", "seed_domain", "category_claim", "found_at", "claims", "cluster_claim",
+                "tools_used", "ai_used", "contact"}
+        if missing := need - set(j):
+            return "missing fields: " + ", ".join(sorted(missing))
+        bad = [c.get("item_code") for c in j["claims"] if not isinstance(c, dict) or c.get("item_code") not in C.ITEMS]
+        if bad:
+            return "unknown item_code: " + ", ".join(map(str, bad))
+        text = json.dumps(j, indent=2, ensure_ascii=False)
+    before = p.read_bytes() if p.exists() else b""
+    p.write_text(text, encoding="utf-8")
+    with open(vault.ddir(seed) / "edits.log", "a", encoding="utf-8") as f:
+        f.write(json.dumps({"t": utcnow(), "file": rel, "sha256_before": hashlib.sha256(before).hexdigest(),
+                            "sha256_after": hashlib.sha256(p.read_bytes()).hexdigest()}) + "\n")
+    return None
+
+
+def dossier_info(seed: str) -> dict:
+    """Everything the dossier editor needs: every derivable claim (dropped ones too), default texts, edits."""
+    inp = inputs.load(None, seed)
+    A = C.gather(seed)
+    inp = C.resolve(inp, A)
+    allc = C.derive(A, {**inp, "skip_codes": []})
+    edits = vault.load(seed, "edits", {}) or {}
+    base = vault.OUT / seed
+    when = lambda f: (base / f).stat().st_mtime if (base / f).exists() else None
+    return {"claims": [{"item_code": c["item_code"], "basis": c["basis"], "points": C.ITEMS[c["item_code"]][0],
+                        "cls": C.ITEMS[c["item_code"]][1]} for c in allc],
+            "skip_codes": inp.get("skip_codes") or [], "edits": edits,
+            "summary_default": A["classify"].get("summary_id") or dossier.auto_summary(seed, A),
+            "built": {"pdf": when("dossier.pdf"), "claims": when("claims.json")}}
+
+
+def save_edits(seed: str, body: dict) -> str | None:
+    basis = {k: str(v).strip()[:600] for k, v in (body.get("basis") or {}).items() if k in C.ITEMS and str(v).strip()}
+    skip = [c for c in body.get("skip_codes") or [] if c in C.ITEMS]
+    edits = {"summary": str(body.get("summary") or "").strip()[:4000], "notes": str(body.get("notes") or "").strip()[:8000],
+             "basis": basis, "updated": utcnow()}
+    vault.save(seed, "edits", edits)
+    cur = inputs.seed_input(seed)
+    _, err = inputs.save_seed({**cur, "seed_domain": seed, "skip_codes": skip})
+    return "; ".join(err) or None
 
 RUNS: dict[str, dict] = {}  # seed -> {"proc", "cmd"}
 CMDS = {"dry": ["all", "--dry-run"], "all": ["all"], "recon": ["recon"], "cluster": ["cluster", "--approve"],
-        "dossier": ["dossier"], "report": ["report-draft"]}
+        "dossier": ["dossier"], "claims": ["claims"], "report": ["report-draft"]}
 APP_DIR = Path(__file__).resolve().parent.parent
 
 
@@ -142,7 +208,7 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(b)))
         self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")  # the PDF preview is a same-origin iframe
         self.end_headers()
         self.wfile.write(b)
 
@@ -176,8 +242,14 @@ class H(BaseHTTPRequestHandler):
                 if parts[2] == "files":
                     return self._json(200, {"files": file_list(s)})
                 if parts[2] == "file":
-                    pv = preview(s, parse_qs(urlparse(self.path).query).get("path", [""])[0])
+                    qs = parse_qs(urlparse(self.path).query)
+                    pv = preview(s, qs.get("path", [""])[0], raw=qs.get("raw") == ["1"])
                     return self._json(200, pv) if pv else self._json(404, {"error": "file not found"})
+                if parts[2] == "dossier":
+                    try:
+                        return self._json(200, dossier_info(s))
+                    except ValueError as e:
+                        return self._json(400, {"error": str(e)})
                 if parts[2] == "input":
                     return self._json(200, inputs.seed_input(s))
                 if parts[2] == "status":
@@ -227,6 +299,12 @@ class H(BaseHTTPRequestHandler):
             return self._json(409, {"error": err}) if err else self._json(200, {"ok": True})
         if parts[2] == "sessions":
             return self._json(*session_op(s, body))
+        if parts[2] == "save-file":
+            err = save_output(s, str(body.get("path", "")), str(body.get("text", "")))
+            return self._json(400, {"error": err}) if err else self._json(200, {"ok": True})
+        if parts[2] == "edits":
+            err = save_edits(s, body)
+            return self._json(400, {"error": err}) if err else self._json(200, {"ok": True})
         if parts[2] == "browse":
             r = live.step(s, str(body.get("op", "")), body.get("arg"))
             return self._json(400 if r.get("error") else 200, {**r, "model_text": live.for_model(r)})
@@ -240,6 +318,8 @@ class H(BaseHTTPRequestHandler):
                     if isinstance(m, dict) and m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)]
             if not hist or hist[-1]["role"] != "user":
                 return self._json(400, {"error": "last message must be from the user"})
+            if body.get("stream"):
+                return self._stream_chat(s, hist)
             try:
                 a = model.chat(chat.context(s, actions=True) + hist[-40:])
             except Exception as e:
@@ -249,6 +329,35 @@ class H(BaseHTTPRequestHandler):
             chat.log_turn(s, hist[-1]["content"], a)
             return self._json(200, {"answer": a})
         self._json(404, {"error": "not found"})
+
+    def _stream_chat(self, seed, hist):
+        """NDJSON stream: wait (rate limit), delta (text), done (answer + token stats) or error. HTTP/1.0: ends on close."""
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Accel-Buffering", "no")
+        self.end_headers()
+
+        def emit(obj):
+            self.wfile.write((json.dumps(obj, ensure_ascii=False) + chr(10)).encode("utf-8"))
+            self.wfile.flush()
+
+        parts, usage = [], {}
+        try:
+            for kind, val in model.stream(chat.context(seed, actions=True) + hist[-40:],
+                                          on_wait=lambda w: emit({"t": "wait", "seconds": round(w, 1), "rpm": model.RPM})):
+                if kind == "delta":
+                    parts.append(val)
+                    emit({"t": "delta", "d": val})
+                else:
+                    usage = val
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        except Exception as e:
+            return emit({"t": "error", "error": f"{type(e).__name__}: {str(e)[:200]}"})
+        answer = "".join(parts)
+        chat.log_turn(seed, hist[-1]["content"], answer)
+        emit({"t": "done", "answer": answer, "usage": usage})
 
     def log_message(self, fmt, *args):
         pass

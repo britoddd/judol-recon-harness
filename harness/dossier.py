@@ -115,9 +115,11 @@ def story(domain, A, inp, claims, cj, pages, sink):
                   ("Klaster", f"{cl.get('size_with_seed', 1)} domain terverifikasi" if cl.get("approved") else "belum divalidasi"),
                   ("Klasifikasi data", "Publik (tidak ada data pribadi di luar nama pemilik rekening)")]))
     st.append(P("Ringkasan", "h1"))
-    summ = A["classify"].get("summary_id") or auto_summary(domain, A)
-    st.append(P(summ))
-    if A["classify"].get("summary_id"):
+    E = A.get("edits") or {}
+    summ = E.get("summary") or A["classify"].get("summary_id") or auto_summary(domain, A)
+    for para in str(summ).split(chr(10) * 2):
+        st.append(P(para.strip()))
+    if A["classify"].get("summary_id") and not E.get("summary"):
         st.append(P("Ringkasan disusun dengan bantuan DeepSeek (Netra) lalu diperiksa terhadap respons HTTP mentah.", "small"))
     st.append(P("Klaim item dan poin", "h1"))
     rows = [["item_code", "Dasar klaim", "Poin", "Kelas", "Bukti"]]
@@ -136,6 +138,10 @@ def story(domain, A, inp, claims, cj, pages, sink):
                  "Identitas pemain disamarkan.",
                  "Rahasia yang terekspos tidak pernah dipakai. Nilai rahasia lengkap disimpan di vault bukti lokal."]:
         st.append(P("• " + line))
+    if E.get("notes"):
+        st.append(P("Catatan tim", "h1"))
+        for para in str(E["notes"]).split(chr(10) * 2):
+            st.append(P(para.strip()))
 
     # ---- 1. claims.json ----
     st += [PageBreak(), P("1. Blok klaim terstruktur (claims.json)", "h1"),
@@ -323,7 +329,10 @@ def render(path, domain, A, inp, claims, cj, pages, total):
 def build(domain, inp, write_pdf=True):
     A = C.gather(domain)
     inp = C.resolve(inp, A)
+    A["edits"] = vault.load(domain, "edits", {}) or {}  # team's manual text, kept across rebuilds
     claims = C.derive(A, inp)
+    for c in claims:
+        c["basis"] = (A["edits"].get("basis") or {}).get(c["item_code"]) or c["basis"]
     out = vault.ddir(domain)
     pdf = out / ("dossier.pdf" if write_pdf else ".layout.pdf")
     pages, total = {}, 0

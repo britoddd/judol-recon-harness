@@ -142,6 +142,7 @@ Normalize the seed domain before any stage.
 - Endpoint: `https://api.netra.sh/v1` (OpenAI-compatible). Source: handbook §4.1.
 - Model: `deepseek/deepseek-v4.1-flash:uncensored`. Source: handbook §4.1.
 - Rate limit: 30 requests per minute per key. On HTTP 429, wait, then retry. Do not treat 429 as an error.
+- Team limit: the harness sends at most 10 requests per minute (`NETRA_RPM`, sliding window shared by pipeline, chat and browser agent).
 - Use the model for: category classification, payment field extraction, translation, summary, and domain-pattern grouping.
 - Do not ask the model to decide the final score. The handbook forbids this (§4.3, §9.2).
 - Verify every model output against the raw HTTP response. The model can be confident and wrong.
