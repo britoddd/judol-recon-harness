@@ -22,7 +22,7 @@ def run(ctx):
     cdn = "Cloudflare" if "cf-ray" in hdrs or "cloudflare" in hdrs.get("server", "").lower() else None
     out = {"server": hdrs.get("server"), "x_powered_by": hdrs.get("x-powered-by"), "cdn": cdn,
            "generator": gen.group(1) if gen else None, "tech": tech}
-    if shutil.which("whatweb"):
+    if shutil.which("whatweb") and not ctx.extra.get("quick"):  # triage skips it: headers + HTML already name the stack
         if ctx.dry_run:
             print(f"[dry-run] whatweb -a 1 {ctx.base}/")
         else:
