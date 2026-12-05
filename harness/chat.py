@@ -23,7 +23,9 @@ flag it explicitly in your first answer and say which evidence you trust more an
 RUNNABLE = ["liveness", "dns", "archive", "whois", "tls", "favicon", "fingerprint", "content", "altlinks", "payment",
             "trackers", "paths", "nuclei", "redirects", "screenshots", "classify"]
 ACTIONS = """You can ask the harness to collect fresh read-only evidence for THIS seed only. The user clicks Run on each
-request, so propose one only when new data would answer the question, at most one per answer. Write it as a fenced block:
+request, so propose one only when new data would answer the question. At most two per answer, and a second one only when
+both answer the same question and neither needs the other's result (for example one dynamic page and one static path); never
+two browser steps in one answer. Write each as a fenced block:
 ```action
 {"action": "stage", "stage": "payment", "why": "short reason"}
 ```

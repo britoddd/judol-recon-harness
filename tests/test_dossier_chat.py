@@ -27,6 +27,20 @@ class Dossier(unittest.TestCase):
         self.assertEqual((text, dropped), ("Slot Gacor\nDeposit", 1))
 
 
+class TwoActions(unittest.TestCase):
+    def test_auto_runs_up_to_two_and_one_browser_step(self):
+        st = {"action": "stage", "stage": "payment"}
+        cap = {"action": "capture", "path": "/promo"}
+        b1, b2 = {"action": "browse", "op": "open", "arg": "/"}, {"action": "browse", "op": "click", "arg": 3}
+        self.assertEqual(turns.runnable([st, cap, st], True), [(0, st), (1, cap)])
+        self.assertEqual(turns.runnable([b1, b2, cap], True), [(0, b1), (2, cap)])
+        self.assertEqual(turns.runnable([None, st], True), [(1, st)])
+
+    def test_without_auto_only_local_reads_run(self):
+        rd = {"action": "read", "path": "raw/home.html"}
+        self.assertEqual(turns.runnable([{"action": "stage", "stage": "dns"}, rd], False), [(1, rd)])
+
+
 class RepeatFailure(unittest.TestCase):
     def test_fail_key_ignores_the_reason(self):
         a = {"action": "sheet", "fields": {"Status": "Confirmed judol"}, "why": "first"}
