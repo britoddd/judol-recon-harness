@@ -98,3 +98,11 @@ def save_team(raw: dict) -> tuple[dict, list[str]]:
         vault.OUT.mkdir(parents=True, exist_ok=True)
         (vault.OUT / "_team.json").write_text(json.dumps(t, indent=2, ensure_ascii=False), encoding="utf-8")
     return t, err
+
+
+def seed_path(p: str) -> str:
+    """A path on the seed itself: no scheme, no host, so a capture can never leave the seed."""
+    p = (p or "").strip()
+    if not p.startswith("/") or p.startswith("//") or "\\" in p or any(c.isspace() for c in p) or len(p) > 300:
+        raise ValueError(f"capture path must be a path on the seed, like /promo (got {p!r})")
+    return p

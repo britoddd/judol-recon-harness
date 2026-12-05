@@ -3,6 +3,7 @@ Binds inside the container; the Makefile publishes it on the VM's 127.0.0.1 only
 It never contacts a target: the model sees only local evidence files, same as `make ask`."""
 import json
 import mimetypes
+import re
 import subprocess
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -10,6 +11,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import chat, inputs, model, vault, webpages
+from .net import utcnow
 from .parsers import normalize_domain, redact
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -24,7 +26,7 @@ def file_list(seed: str) -> list[dict]:
     out = []
     for p in sorted(base.rglob("*")):
         ext = p.suffix.lower()
-        if not p.is_file() or p.name == "dashboard.html" or ext not in TEXT_EXT + IMG_EXT:
+        if not p.is_file() or p.name == "dashboard.html" or p.relative_to(base).parts[0] == "chats" or ext not in TEXT_EXT + IMG_EXT:
             continue
         kind = "image" if ext in IMG_EXT else "json" if ext in (".json", ".jsonl") else "html" if ext == ".html" else "text"
         out.append({"path": p.relative_to(base).as_posix(), "size": p.stat().st_size, "kind": kind, "chat": kind != "image"})
@@ -57,18 +59,70 @@ def state(seed: str) -> dict:
     return {"state": "running" if code is None else ("done" if code == 0 else "failed"), "cmd": r["cmd"]}
 
 
-def start_run(seed: str, key: str) -> str | None:
-    if key not in CMDS:
-        return "unknown command"
+def command(body: dict) -> tuple[list[str] | None, str | None]:
+    """Map a UI/chat request to harness argv. Only fixed commands, one seed stage, or a path on the seed."""
+    key = str(body.get("cmd", ""))
+    if key in CMDS:
+        return CMDS[key], None
+    if key == "stage":
+        st = str(body.get("stage", "")).rstrip("_")
+        if st not in chat.RUNNABLE:
+            return None, f"unknown stage {st!r}"
+        return ["recon", "--stage", st + ("_" if st in ("dns", "whois") else "")], None
+    if key == "capture":
+        try:
+            return ["recon", "--capture", inputs.seed_path(str(body.get("path", "")))], None
+        except ValueError as e:
+            return None, str(e)
+    return None, "unknown command"
+
+
+def start_run(seed: str, body: dict) -> str | None:
+    argv, err = command(body)
+    if err:
+        return err
     if state(seed)["state"] == "running":
         return "a run is already in progress for this seed"
     log = open(vault.ddir(seed) / "run.log", "w", encoding="utf-8")
-    log.write(f"$ harness {' '.join(CMDS[key])} --domain {seed}\n")
+    log.write(f"$ harness {' '.join(argv)} --domain {seed}\n")
     log.flush()
-    proc = subprocess.Popen([sys.executable, "-u", "-m", "harness", *CMDS[key], "--domain", seed],
+    proc = subprocess.Popen([sys.executable, "-u", "-m", "harness", *argv, "--domain", seed],
                             stdout=log, stderr=subprocess.STDOUT, cwd=APP_DIR)
-    RUNS[seed] = {"proc": proc, "cmd": " ".join(CMDS[key])}
+    RUNS[seed] = {"proc": proc, "cmd": " ".join(argv)}
     return None
+
+
+SID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def sessions(seed: str) -> list[dict]:
+    out = []
+    for f in (vault.OUT / seed / "chats").glob("*.json"):
+        try:
+            j = json.loads(f.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        out.append({"id": f.stem, "title": j.get("title") or "Untitled", "updated": j.get("updated", ""),
+                    "turns": sum(1 for m in j.get("messages", []) if m.get("role") == "user" and not m.get("ui"))})
+    return sorted(out, key=lambda x: x["updated"], reverse=True)
+
+
+def session_op(seed: str, body: dict) -> tuple[int, dict]:
+    sid = str(body.get("id", ""))
+    if not SID.match(sid):
+        return 400, {"error": "bad session id"}
+    f = vault.ddir(seed) / "chats" / f"{sid}.json"
+    if body.get("op") == "delete":
+        f.unlink(missing_ok=True)
+        return 200, {"ok": True}
+    if body.get("op") == "load":
+        return (200, json.loads(f.read_text(encoding="utf-8"))) if f.is_file() else (404, {"error": "no such session"})
+    msgs = [m for m in body.get("messages", []) if isinstance(m, dict) and m.get("role") in ("user", "assistant")
+            and isinstance(m.get("content"), str)]
+    f.parent.mkdir(exist_ok=True)
+    f.write_text(json.dumps({"id": sid, "title": str(body.get("title", ""))[:120], "updated": utcnow(), "model": model.AI_USED,
+                             "messages": msgs}, ensure_ascii=False, indent=1), encoding="utf-8")
+    return 200, {"ok": True}
 
 
 def status(seed: str) -> dict:
@@ -117,6 +171,8 @@ class H(BaseHTTPRequestHandler):
                 return self._json(200, {"seeds": [{"seed": x, **state(x), "dashboard": (vault.OUT / x / "dashboard.html").exists()}
                                                   for x in seeds()]})
             if len(parts) == 3 and (s := self._seed(parts[1])):
+                if parts[2] == "sessions":
+                    return self._json(200, {"sessions": sessions(s)})
                 if parts[2] == "files":
                     return self._json(200, {"files": file_list(s)})
                 if parts[2] == "file":
@@ -167,19 +223,22 @@ class H(BaseHTTPRequestHandler):
             clean, err = inputs.save_seed({**body, "seed_domain": s})
             return self._json(400, {"error": "; ".join(err)}) if err else self._json(200, {"ok": True})
         if parts[2] == "run":
-            err = start_run(s, str(body.get("cmd", "")))
+            err = start_run(s, body)
             return self._json(409, {"error": err}) if err else self._json(200, {"ok": True})
+        if parts[2] == "sessions":
+            return self._json(*session_op(s, body))
         if parts[2] == "load":
             text = chat.load_file(s, str(body.get("path", "")))
             return self._json(200, {"text": text}) if text is not None else self._json(404, {"error": "file not found"})
         if parts[2] == "chat":
             if not model.available():
                 return self._json(503, {"error": "NETRA_API_KEY is not set"})
-            hist = [m for m in body.get("messages", []) if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)]
+            hist = [{"role": m["role"], "content": m["content"]} for m in body.get("messages", [])  # only what the API accepts
+                    if isinstance(m, dict) and m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)]
             if not hist or hist[-1]["role"] != "user":
                 return self._json(400, {"error": "last message must be from the user"})
             try:
-                a = model.chat(chat.context(s) + hist[-40:])
+                a = model.chat(chat.context(s, actions=True) + hist[-40:])
             except Exception as e:
                 return self._json(502, {"error": f"{type(e).__name__}: {str(e)[:200]}"})
             if a is None:

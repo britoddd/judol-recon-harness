@@ -28,6 +28,7 @@ def main():
     ap.add_argument("--dry-run", action="store_true", help="print planned requests, send nothing")
     ap.add_argument("--approve", action="store_true", help="allow fetching public-signal cluster candidates")
     ap.add_argument("--stage", help="run a single recon stage (e.g. payment)")
+    ap.add_argument("--capture", help="screenshot one path on the seed only, e.g. /promo (GET, read-only)")
     ap.add_argument("--keyword", default="gacor", help="hunt: keyword to look for in certificate names")
     ap.add_argument("--days", type=int, default=3, help="hunt: only certificates issued in the last N days")
     a = ap.parse_args()
@@ -40,13 +41,19 @@ def main():
         for r in rows:
             print(f"{r['newest_cert'][:16]}  {r['certs']:3d} cert(s)  {r['domain']}")
         print(f"\n{len(rows)} domain(s). None were contacted. Open a few in your own browser, pick a live judol site "
-              "with a public deposit page, then: make init DOMAIN=<it>")
+              "with a public deposit page, then open it in the web UI (make serve) or: make all DOMAIN=<it>")
         return
     inp = load_input(a.input, a.domain)
     d = inp["seed_domain"]
     if a.cmd == "chat":
         chat.run(d)
         return
+    if a.capture:
+        try:
+            inp["capture_paths"] = [inputs.seed_path(a.capture)]
+        except ValueError as e:
+            sys.exit(str(e))
+        a.stage = "screenshots"
     ctx = Ctx(d, inp, Net(vault.ddir(d) / "requests.log", a.dry_run), a.dry_run, a.approve)
 
     if a.cmd in ("recon", "all"):

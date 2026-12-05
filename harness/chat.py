@@ -13,6 +13,21 @@ Answer in the user's language. Be concrete and cite the evidence file and field 
 Do not decide or predict the final score. Do not suggest logging in, submitting forms, exploiting, or any non-read-only action.
 If the evidence does not show something, say so instead of guessing."""
 
+RUNNABLE = ["liveness", "dns", "archive", "whois", "tls", "favicon", "fingerprint", "content", "altlinks", "payment",
+            "trackers", "paths", "nuclei", "redirects", "screenshots", "classify"]
+ACTIONS = """You can ask the harness to collect fresh read-only evidence for THIS seed only. The user clicks Run on each
+request, so propose one only when new data would answer the question, at most one per answer. Write it as a fenced block:
+```action
+{"action": "stage", "stage": "payment", "why": "short reason"}
+```
+Valid stages: """ + ", ".join(RUNNABLE) + """.
+To screenshot one page of this seed (GET only), give its path:
+```action
+{"action": "capture", "path": "/promo", "why": "short reason"}
+```
+Never propose other domains, logins, form submissions or anything that is not a read-only GET.
+After a run you receive the updated artifact as a [harness] message; then continue answering."""
+
 STAGES = ["liveness", "dns", "archive", "whois", "tls", "favicon", "fingerprint", "content", "altlinks", "payment",
           "trackers", "paths", "nuclei", "redirects", "screenshots", "classify", "cluster"]
 HELP = """Commands:
@@ -43,9 +58,9 @@ def safe_path(domain: str, rel: str):
     return p if p.is_relative_to(base) and p.is_file() else None  # never outside this seed's folder
 
 
-def context(domain: str) -> list[dict]:
+def context(domain: str, actions: bool = False) -> list[dict]:
     """Opening messages: rules + redacted evidence digest."""
-    return [{"role": "system", "content": SYSTEM},
+    return [{"role": "system", "content": SYSTEM + (chr(10) * 2 + ACTIONS if actions else "")},
             {"role": "user", "content": f"Evidence summary for {domain}:\n\n{redact(summary(domain))}"},
             {"role": "assistant", "content": "Evidence loaded. What do you want to know?"}]
 

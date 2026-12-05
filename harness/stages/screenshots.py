@@ -2,13 +2,20 @@
 Headless has no URL bar: we never paint one. The dossier prints URL/time in a caption band outside the image."""
 import hashlib
 import json
+import re
 
 from .. import vault
 from ..browser import VIEWPORT, page
 from ..net import UA, utcnow
 
 
+def capture_name(path: str) -> str:
+    return "page_" + (re.sub(r"[^a-z0-9]+", "_", path.lower()).strip("_") or "root")[:60]
+
+
 def targets(ctx) -> list[tuple[str, str]]:
+    if ctx.inp.get("capture_paths"):  # on-demand capture of chosen seed paths only (from the chat or --capture)
+        return [(capture_name(p), ctx.base + p) for p in ctx.inp["capture_paths"]]
     t = [("home", ctx.base + "/")]
     pay = ctx.load("payment")
     if pay.get("status") == 200:
@@ -44,4 +51,7 @@ def run(ctx):
                     shots.append({"name": name, "kind": kind, "file": f"screenshots/{f.name}", **meta})
             except Exception as e:
                 shots.append({"name": name, "url": url, "error": f"{type(e).__name__}: {str(e)[:200]}"})
+    if ctx.inp.get("capture_paths"):  # keep the earlier captures; replace only the ones re-taken now
+        new = {x["name"] for x in shots}
+        shots = [x for x in ctx.load("screenshots").get("shots", []) if x.get("name") not in new] + shots
     return {"shots": shots, "tools": ["playwright"]}

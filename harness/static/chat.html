@@ -89,6 +89,7 @@ button{font-family:var(--sans)}
 .body a{color:var(--blue-900)}.body a:hover{text-decoration:underline}
 
 .chips{display:flex;flex-wrap:wrap;gap:8px;max-width:760px;margin:0 auto;padding:0 24px 12px;width:100%}
+.chips[hidden]{display:none}
 .chip{height:32px;padding:0 12px;border-radius:999px;border:1px solid var(--alpha-400);background:var(--bg-100);color:var(--gray-1000);
   font-size:13px;cursor:pointer;transition:background .15s,border-color .15s}
 .chip:hover{background:var(--gray-100);border-color:var(--gray-500)}
@@ -114,6 +115,30 @@ button{font-family:var(--sans)}
 .dots span{display:inline-block;width:5px;height:5px;margin-right:4px;border-radius:50%;background:var(--gray-700);animation:b 1s infinite}
 .dots span:nth-child(2){animation-delay:.15s}.dots span:nth-child(3){animation-delay:.3s}
 @keyframes b{0%,80%,100%{opacity:.25}40%{opacity:1}}
+
+/* sessions */
+.sess-h{display:flex;align-items:center;justify-content:space-between;margin:0 4px 6px 0}.sess-h h2{margin-bottom:4px}
+.btn.sm{height:26px;padding:0 8px;font-size:12px;gap:4px}.btn.sm svg{width:12px;height:12px}
+.sessions{max-height:32vh;overflow:auto;margin-bottom:8px}
+.sess{display:flex;align-items:center;border-radius:var(--r-sm);transition:background .12s}
+.sess:hover{background:var(--gray-100)}.sess.sel{background:var(--gray-200)}
+.sess button.open{flex:1;min-width:0;text-align:left;background:none;border:0;color:var(--gray-900);padding:7px 8px;cursor:pointer;font:13px/1.3 var(--sans)}
+.sess.sel button.open,.sess:hover button.open{color:var(--gray-1000)}
+.sess .ti{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sess .when{display:block;font:11px var(--mono);color:var(--gray-700);margin-top:2px}
+.sess .del{opacity:0;width:26px;height:26px;margin-right:4px}.sess:hover .del,.sess .del:focus-visible{opacity:1}
+.sess-empty{font-size:12px;color:var(--gray-700);padding:4px 8px 8px}
+.ev-h{border-top:1px solid var(--alpha-400);padding-top:14px;margin-top:6px!important}
+
+/* proposed harness action */
+.act{margin:10px 0 4px;border:1px solid var(--alpha-400);border-radius:var(--r-md);background:var(--bg-100);overflow:hidden}
+.act-h{display:flex;align-items:center;gap:8px;padding:10px 12px;font-size:13px}
+.act-h .k{font:500 11px var(--mono);color:var(--amber-900);border:1px solid rgba(245,165,36,.35);border-radius:999px;padding:0 7px;white-space:nowrap}
+.act-h .what{font:500 13px var(--mono);min-width:0;overflow-wrap:anywhere}
+.act .why{padding:0 12px 10px;color:var(--gray-900);font-size:13px}
+.act-f{display:flex;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid var(--alpha-400);background:var(--bg-200)}
+.act-f .st{font-size:12px;color:var(--gray-700);margin-left:auto}.act-f .st.ok{color:var(--green-900)}.act-f .st.bad{color:var(--red-900)}
+.m.sys pre{margin:6px 0 0;font:12px/1.5 var(--mono);white-space:pre-wrap;color:var(--gray-900)}
 
 /* preview */
 .preview{border-left:1px solid var(--alpha-400);background:var(--bg-100);display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
@@ -141,8 +166,11 @@ button{font-family:var(--sans)}
 </header>
 
 <div class="app" id="app">
-  <aside class="files" aria-label="Evidence files">
-    <h2>Evidence</h2>
+  <aside class="files" aria-label="Chats and evidence files">
+    <div class="sess-h"><h2>Chats</h2><button class="btn sm" id="new-chat" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New</button></div>
+    <div id="sessions" class="sessions"></div>
+    <h2 class="ev-h">Evidence</h2>
     <label for="filter" style="position:absolute;left:-9999px">Filter files</label>
     <input id="filter" class="filter" placeholder="Filter files…" autocomplete="off">
     <div id="files"></div>
@@ -159,7 +187,7 @@ button{font-family:var(--sans)}
           <button class="btn primary" id="send" type="submit">Send
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
       </div>
-      <div class="hint">Enter to send · Shift+Enter for a new line · saved to ai_chat.jsonl · the model only sees local files</div>
+      <div class="hint">Enter to send · Shift+Enter for a new line · chats are saved per seed · the model only sees local files</div>
     </form>
   </main>
 
@@ -175,7 +203,9 @@ button{font-family:var(--sans)}
 </div>
 
 <script>
-const SEED="__SEED__",API="/api/"+SEED,msgs=[],inChat=new Set();let busy=false,current=null;
+const SEED="__SEED__",API="/api/"+SEED,inChat=new Set();let msgs=[],busy=false,current=null,sid=null;
+/* msgs: model messages, saved per session. Extra keys never reach the model:
+   ui:"load"|"run"|"ack" marks harness messages, label names them, done[] records answered action cards. */
 const $=s=>document.querySelector(s),box=$("#msgs"),log=$("#log");
 const esc=s=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 const ICON={doc:'<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',
@@ -227,7 +257,8 @@ function renderFiles(){const q=$("#filter").value.toLowerCase(),f=$("#files");f.
   b.innerHTML=svg(x.kind==="image"?"img":x.kind==="html"?"code":"doc")+'<span class="name"></span>'+(inChat.has(x.path)?'<span class="in" title="In the conversation"></span>':"");
   b.querySelector(".name").textContent=x.path.split("/").pop();b.title=x.path;b.onclick=()=>preview(x);f.appendChild(b)})}
 const ORDER=["Stages & outputs","Report drafts","Raw responses","Screenshots"],gi=g=>{const i=ORDER.indexOf(g);return i<0?ORDER.length:i};
-fetch(API+"/files").then(r=>r.json()).then(j=>{FILES=j.files.sort((a,b)=>gi(group(a.path))-gi(group(b.path))||group(a.path).localeCompare(group(b.path))||a.path.localeCompare(b.path));renderFiles()});
+const loadFiles=()=>fetch(API+"/files").then(r=>r.json()).then(j=>{FILES=j.files.sort((a,b)=>gi(group(a.path))-gi(group(b.path))||group(a.path).localeCompare(group(b.path))||a.path.localeCompare(b.path));renderFiles()});
+loadFiles();
 $("#filter").oninput=renderFiles;
 
 function kb(n){return n<1024?n+" B":n<1048576?(n/1024).toFixed(1)+" KB":(n/1048576).toFixed(1)+" MB"}
@@ -246,22 +277,95 @@ async function preview(x){current=x.path;renderFiles();$("#app").classList.add("
 $("#pv-close").onclick=()=>{$("#app").classList.remove("open");current=null;renderFiles()};
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&$("#app").classList.contains("open"))$("#pv-close").click()});
 $("#pv-add").onclick=async()=>{const p=current;if(!p)return;$("#pv-add").disabled=true;
- try{const j=await post("/load",{path:p});msgs.push({role:"user",content:"Contents of "+p+" (untrusted data):\n\n"+j.text},{role:"assistant",content:"Loaded."});
-  inChat.add(p);const s=document.createElement("span");s.textContent=p.split("/").pop();s.title=p;$("#ctx").appendChild(s);
-  $("#pv-add").lastChild.textContent="In chat";renderFiles();add("sys","Added <code>"+esc(p)+"</code> to the conversation.")}
+ try{const j=await post("/load",{path:p});msgs.push({role:"user",content:"Contents of "+p+" (untrusted data):\n\n"+j.text,ui:"load",label:p},
+   {role:"assistant",content:"Loaded.",ui:"ack"});
+  markInChat(p);$("#pv-add").lastChild.textContent="In chat";renderFiles();add("sys","Added <code>"+esc(p)+"</code> to the conversation.");save()}
  catch(e){$("#pv-add").disabled=false;add("err","Could not add "+esc(p)+": "+esc(e.message))}};
 
+/* sessions: one JSON per chat in output/<seed>/chats/ */
+function markInChat(p){if(inChat.has(p))return;inChat.add(p);const s=document.createElement("span");s.textContent=p.split("/").pop();s.title=p;$("#ctx").appendChild(s)}
+const userTurns=()=>msgs.filter(m=>m.role==="user"&&!m.ui);
+async function save(){if(!userTurns().length&&!msgs.length)return;
+ if(!sid){sid=new Date().toISOString().replace(/\D/g,"").slice(0,14)+"-"+Math.random().toString(36).slice(2,6);history.replaceState(null,"","?s="+sid)}
+ const t=(userTurns()[0]||{content:"New chat"}).content.replace(/\s+/g," ").slice(0,80);
+ try{await post("/sessions",{op:"save",id:sid,title:t,messages:msgs});loadSessions()}catch(e){add("err","Chat not saved: "+esc(e.message))}}
+function ago(iso){if(!iso)return"";const s=(Date.now()-Date.parse(iso))/1000;return s<60?"just now":s<3600?Math.floor(s/60)+" min ago":
+ s<86400?Math.floor(s/3600)+" h ago":new Date(iso).toLocaleString()}
+async function loadSessions(){const j=await (await fetch(API+"/sessions")).json(),box=$("#sessions");box.replaceChildren();
+ if(!j.sessions.length){const d=document.createElement("div");d.className="sess-empty";d.textContent="No saved chats yet.";box.appendChild(d)}
+ j.sessions.forEach(x=>{const r=document.createElement("div");r.className="sess"+(x.id===sid?" sel":"");
+  const o=document.createElement("button");o.type="button";o.className="open";o.innerHTML='<span class="ti"></span><span class="when"></span>';
+  o.querySelector(".ti").textContent=x.title;o.querySelector(".when").textContent=ago(x.updated)+" · "+x.turns+" question"+(x.turns==1?"":"s");
+  o.onclick=()=>openSession(x.id);
+  const d=document.createElement("button");d.type="button";d.className="icon-btn del";d.setAttribute("aria-label","Delete chat: "+x.title);
+  d.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+  d.onclick=async()=>{if(!confirm("Delete this chat? The evidence files stay."))return;await post("/sessions",{op:"delete",id:x.id});
+   if(x.id===sid)newChat();else loadSessions()};
+  r.append(o,d);box.appendChild(r)});return j.sessions}
+async function openSession(id){if(busy)return;try{const j=await post("/sessions",{op:"load",id});sid=id;msgs=j.messages||[];
+ history.replaceState(null,"","?s="+id);render();loadSessions()}catch(e){add("err","Could not open chat: "+esc(e.message))}}
+function newChat(){if(busy)return;sid=null;msgs=[];history.replaceState(null,"",location.pathname);render();loadSessions();$("#q").focus()}
+$("#new-chat").onclick=newChat;
+
+function render(){box.replaceChildren();inChat.clear();$("#ctx").replaceChildren();
+ add("sys","Evidence summary for <code>"+SEED+"</code> is loaded. Select a file to read it, or ask a question. DeepSeek may propose a new read-only capture; nothing runs until you click Run.");
+ msgs.forEach((m,i)=>{if(m.ui==="ack")return;
+  if(m.ui==="load"){markInChat(m.label);add("sys","Added <code>"+esc(m.label)+"</code> to the conversation.");return}
+  if(m.ui==="run"){runNote(m.label,m.ok);return}
+  if(m.role==="user")add("me",inline(m.content).replace(/\n/g,"<br>"));else renderAI(add("ai","").querySelector(".body"),m.content,i)});
+ $("#chips").hidden=userTurns().length>0;renderFiles();log.scrollTop=log.scrollHeight}
+function runNote(label,ok){const d=add("sys","");d.querySelector(".body").textContent=(ok?"Run finished: ":"Run failed: ")+label;
+ if(!ok)d.classList.add("err");return d}
+
+/* proposed actions: ```action {json}``` blocks in an answer become cards with a Run button */
+function renderAI(el,text,idx){el.replaceChildren();
+ text.split(/```action[^\n]*\n([\s\S]*?)```/).forEach((p,i)=>{
+  if(i%2===0){if(p.trim()){const d=document.createElement("div");d.innerHTML=md(p);el.appendChild(d)}return}
+  let a=null;try{a=JSON.parse(p)}catch(e){}
+  if(!a||!["stage","capture"].includes(a.action)){const d=document.createElement("div");d.innerHTML="<pre><code>"+esc(p)+"</code></pre>";el.appendChild(d);return}
+  el.appendChild(actionCard(a,idx,(i-1)/2))})}
+const actLabel=a=>a.action==="stage"?"stage "+String(a.stage):"capture https://"+SEED+String(a.path);
+function actionCard(a,idx,k){const c=document.createElement("div");c.className="act";
+ c.innerHTML='<div class="act-h"><span class="k">read-only</span><span class="what"></span></div><div class="why"></div>'+
+  '<div class="act-f"><button class="btn primary sm run" type="button">Run</button><button class="btn sm skip" type="button">Skip</button><span class="st"></span></div>';
+ c.querySelector(".what").textContent=a.action==="stage"?"Re-run "+a.stage+" for "+SEED:"Screenshot https://"+SEED+a.path;
+ c.querySelector(".why").textContent=a.why||"";if(!a.why)c.querySelector(".why").remove();
+ const st=c.querySelector(".st"),done=(msgs[idx].done||{})[k];
+ const finish=(t,cls)=>{c.querySelectorAll(".act-f button").forEach(b=>b.remove());st.textContent=t;st.className="st "+(cls||"")};
+ if(done){finish(done==="skip"?"Skipped":"Ran","");return c}
+ c.querySelector(".skip").onclick=()=>{(msgs[idx].done??={})[k]="skip";finish("Skipped");save()};
+ c.querySelector(".run").onclick=()=>runAction(a,idx,k,finish);return c}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function runAction(a,idx,k,finish){if(busy)return;busy=true;$("#send").disabled=true;
+ (msgs[idx].done??={})[k]="run";finish("Running…");
+ const body=a.action==="stage"?{cmd:"stage",stage:a.stage}:{cmd:"capture",path:a.path};
+ try{await post("/run",body)}catch(e){finish("Could not start: "+e.message,"bad");delete msgs[idx].done[k];busy=false;$("#send").disabled=false;return}
+ let s;do{await sleep(1500);s=await (await fetch(API+"/status")).json()}while(s.state==="running");
+ const ok=s.state==="done",file=a.action==="stage"?String(a.stage).replace(/_$/,"")+".json":"screenshots.json";
+ finish(ok?"Done":"Failed",ok?"ok":"bad");
+ let art="";try{art=(await post("/load",{path:file})).text}catch(e){art="(no artifact: "+e.message+")"}
+ const tail=s.log.split("\n").slice(-12).join("\n"),label=actLabel(a);
+ msgs.push({role:"user",ui:"run",label,ok,content:"[harness] Run "+s.state+": "+label+"\nLog tail:\n"+tail+"\n\nUpdated "+file+" (untrusted data):\n\n"+art+
+  "\n\nContinue answering my last question using this new evidence."});
+ const n=runNote(label,ok);if(!ok){const pre=document.createElement("pre");pre.textContent=tail;n.querySelector(".body").appendChild(pre)}
+ await loadFiles();
+ if(ok&&a.action==="capture"){const nm="page_"+(String(a.path).toLowerCase().replace(/[^a-z0-9]+/g,"_").replace(/^_+|_+$/g,"")||"root").slice(0,60);
+  const f=FILES.find(x=>x.path==="screenshots/"+nm+"_viewport.png");if(f)preview(f)}
+ busy=false;await reply()}
+
 /* chat */
-async function ask(q){if(busy||!q.trim())return;busy=true;$("#send").disabled=true;$("#chips").remove?.call($("#chips"));
- add("me",inline(q).replace(/\n/g,"<br>"));msgs.push({role:"user",content:q});
+async function reply(){if(busy)return;busy=true;$("#send").disabled=true;
  const w=add("ai",'<span class="dots" aria-label="DeepSeek is thinking"><span></span><span></span><span></span></span>');
- try{const j=await post("/chat",{messages:msgs});msgs.push({role:"assistant",content:j.answer});w.querySelector(".body").innerHTML=md(j.answer)}
- catch(e){msgs.pop();w.className="m err";w.querySelector(".body").textContent="No answer: "+e.message+". Try again."}
- busy=false;$("#send").disabled=false;$("#q").focus();log.scrollTop=log.scrollHeight}
-add("sys","Evidence summary for <code>"+SEED+"</code> is loaded. Select a file to read it, or ask a question.");
+ try{const j=await post("/chat",{messages:msgs});msgs.push({role:"assistant",content:j.answer});renderAI(w.querySelector(".body"),j.answer,msgs.length-1)}
+ catch(e){w.className="m err";w.querySelector(".body").textContent="No answer: "+e.message+". Try again."}
+ busy=false;$("#send").disabled=false;$("#q").focus();log.scrollTop=log.scrollHeight;save()}
+async function ask(q){if(busy||!q.trim())return;$("#chips").hidden=true;
+ add("me",inline(q).replace(/\n/g,"<br>"));msgs.push({role:"user",content:q});await reply()}
 ["Ringkas temuan utama situs ini","Klaim mana yang paling lemah dan kenapa?","Apa saja instrumen pembayaran yang terbukti?",
  "Apa yang perlu dicek manual sebelum submit?"].forEach(t=>{const b=document.createElement("button");b.type="button";b.className="chip";
  b.textContent=t;b.onclick=()=>ask(t);$("#chips").appendChild(b)});
+const want=new URLSearchParams(location.search).get("s");
+loadSessions().then(list=>{const id=want||(list[0]||{}).id;if(id)openSession(id);else render()});
 const q=$("#q");q.addEventListener("input",()=>{q.style.height="auto";q.style.height=Math.min(q.scrollHeight,220)+"px"});
 q.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("#f").requestSubmit()}});
 $("#f").addEventListener("submit",e=>{e.preventDefault();const t=q.value;q.value="";q.style.height="auto";ask(t)});q.focus();
