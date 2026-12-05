@@ -19,7 +19,7 @@
   --mono:"Geist Mono",ui-monospace,SFMono-Regular,Consolas,monospace;
   --ease:cubic-bezier(.175,.885,.32,1.1);
 }
-*{box-sizing:border-box}
+*{box-sizing:border-box}[hidden]{display:none!important}
 html,body{height:100%}
 body{margin:0;background:var(--bg-200);color:var(--gray-1000);font:14px/1.6 var(--sans);-webkit-font-smoothing:antialiased;
   display:flex;flex-direction:column;overflow:hidden}
@@ -274,7 +274,8 @@ body:not(.nerd) .stats,body:not(.nerd) .totals,body:not(.nerd) .think .tm{displa
     <div class="sess-h"><h2>Output</h2></div>
     <div class="out-actions">
       <button class="btn primary sm" id="build" type="button">Build PDF + JSON</button>
-      <button class="btn sm" id="edit-dossier" type="button">Dossier edits</button></div>
+      <button class="btn sm" id="edit-dossier" type="button">Dossier edits</button>
+      <button class="btn sm" id="dl-both" type="button" hidden title="Download claims.json and dossier.pdf as two files">Download both</button></div>
     <div class="build-st" id="build-st" aria-live="polite"></div>
     <div id="outputs"></div>
     <div class="sess-h ev-h"><h2>Chats</h2><button class="btn sm" id="new-chat" type="button">
@@ -384,11 +385,16 @@ function renderFiles(){const q=$("#filter").value.toLowerCase(),f=$("#files"),o=
  if(!outs.length){const d=document.createElement("div");d.className="sess-empty";d.textContent="Not built yet.";o.appendChild(d)}
  outs.forEach(x=>{const r=document.createElement("div");r.className="orow";
   r.append(fileBtn(x,x.path.startsWith("reports/")?"draft · "+x.path.slice(8):null),...fileActs(x.path,true));o.appendChild(r)});
+ $("#dl-both").hidden=!["claims.json","dossier.pdf"].every(p=>outs.some(x=>x.path===p));
  FILES.filter(x=>!isOutput(x.path)&&x.path.toLowerCase().includes(q)).forEach(x=>{const g=group(x.path);
   if(g!==last){const h=document.createElement("div");h.className="group";h.textContent=g;f.appendChild(h);last=g}
   f.appendChild(fileBtn(x))})}
 /* submission files: copy claims.json, download claims.json / dossier.pdf named after the site (apinaga.io-claims.json).
    small = icon-only buttons on the Output rows; otherwise icon + label buttons for the preview header */
+/* "Download both": two plain downloads (claims.json, then dossier.pdf), no zip. Chrome may ask once to allow multiple downloads. */
+{const b=$("#dl-both");b.insertAdjacentHTML("afterbegin",svg("dl"));
+ b.onclick=async()=>{for(const f of ["claims.json","dossier.pdf"]){const a=document.createElement("a");a.href="/"+SEED+"/"+f+"?v="+Date.now();
+  a.download=SEED+"-"+f;document.body.appendChild(a);a.click();a.remove();await sleep(400)}}}
 function fileActs(path,small){const cls=small?"icon-btn xs":"btn",lab=t=>small?"":'<span class="lbl">'+t+"</span>",out=[];
  const mk=(tag,icon,text,title)=>{const b=document.createElement(tag);b.className=cls;b.innerHTML=svg(icon)+lab(text);b.title=title;
   b.setAttribute("aria-label",title);b.addEventListener("click",e=>e.stopPropagation());return b};
