@@ -79,6 +79,36 @@ def queue(all_domains: list[str], done, given_up: dict) -> list[str]:
     return [d for d in all_domains if d not in given_up and not done(d)]
 
 
+SUMMARY_TIMEOUT = 15 * 60
+SUMMARY_PROMPT = """[Auto-run] Pipeline lengkap baru saja dijalankan otomatis untuk seed ini. Tulis ringkasan kerja:
+1. Apa yang sudah dikerjakan: stage mana yang berhasil, gagal atau dilewati (sebut file bukti dan alasannya).
+2. Alat yang dipakai: daftar tools_used dan ai_used dari claims.json, plus alat per stage bila terlihat di bukti.
+3. Temuan utama dan item klaim yang didapat, masing-masing dengan file buktinya.
+4. Yang belum lengkap, dan alat atau langkah lebih dalam yang dibutuhkan untuk melengkapinya. Bila ada langkah read-only
+   yang bisa dijalankan harness (stage ulang, capture halaman, browser read-only, baca file), ajukan sebagai action block
+   supaya tim bisa menjalankannya dengan satu klik. Sebut juga langkah yang hanya bisa dilakukan manusia.
+Jangan menebak: tulis "tidak terlihat di bukti" bila memang tidak ada."""
+
+
+def summarize(seed: str) -> str:
+    """Open a DeepSeek chat on the seed that summarises the run, the tools used and the deeper steps still needed.
+    Not in auto mode: proposed actions wait as cards for a human click, so the queue keeps moving."""
+    from . import model, turns  # late import: turns imports web, which imports this module
+    if not model.available():
+        return "skipped (no NETRA_API_KEY)"
+    sid = "autorun-" + utcnow()[:19].replace(":", "").replace("T", "-")
+    turns.save(seed, sid, {"id": sid, "title": f"Auto-run summary {utcnow()[:16].replace('T', ' ')} UTC", "messages": []})
+    if err := turns.ask(seed, sid, SUMMARY_PROMPT, auto=False):
+        return f"not started: {err}"
+    t0 = time.time()
+    while turns.running(seed, sid):
+        if time.time() - t0 > SUMMARY_TIMEOUT:
+            turns.stop(seed, sid)
+            return f"chat {sid} stopped after {SUMMARY_TIMEOUT // 60} min"
+        time.sleep(3)
+    return f"chat {sid}"
+
+
 def _sleep(seconds: float):
     _wake.wait(seconds)
     _wake.clear()
@@ -130,15 +160,27 @@ def loop(start_run, state, stop_run):
         result = _run_one(d, start_run, state, stop_run)
         with _lock:
             s = load()
-            if not is_done(d):
+            finished = is_done(d)
+            if not finished:
                 n = s["tries"].get(d, 0) + 1
                 s["tries"][d] = n
                 if n >= MAX_TRIES:
                     s["given_up"][d] = result if result != "done" else "DeepSeek classify kept failing"
-            s["current"] = None
+                    finished = True
             s["last"] = {"domain": d, "result": result if result != "done" or is_done(d) else "incomplete",
                          "at": utcnow()}
             _save(s)
+        if finished:  # once per domain, after its last attempt: a DeepSeek chat summarising what was done
+            update(message=f"DeepSeek is writing the summary chat for {d}.")
+            try:
+                note = summarize(d)
+            except Exception as e:  # a summary problem must not stop the queue
+                note = f"failed: {type(e).__name__}: {str(e)[:150]}"
+            with _lock:
+                s = load()
+                s.setdefault("last", {})["summary"] = note
+                _save(s)
+        update(current=None)
 
 
 def start(start_run, state, stop_run):
