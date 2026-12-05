@@ -5,3 +5,5 @@ input.json
 __pycache__/
 *.tgz
 *.pdf
+*.xlsx
+_sheet_pending.json
