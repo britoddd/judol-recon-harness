@@ -5,10 +5,12 @@ site, no crt.sh, no nuclei, no browser, no DeepSeek, no cluster fetch), then:
 and ranks the sites. Indicative only: the model never sets a score and the panel's audit decides."""
 import json
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 
+from . import autorun, sheet, vault
 from . import claims as C
-from . import vault
 from .net import Net, utcnow
+from .parsers import normalize_domain
 from .stages import Ctx, run_stage
 from .stages.cluster import candidates
 
@@ -60,10 +62,10 @@ def scan(domain: str) -> dict:
     return out
 
 
-def run(domains: list[str], workers: int = 4) -> list[dict]:
+def run(domains: list[str], workers: int = 4, one=None) -> list[dict]:
     """Sites in parallel (pacing is per host, so they do not slow each other); best potential first."""
     with ThreadPoolExecutor(max_workers=max(1, workers)) as ex:
-        rows = list(ex.map(_safe, domains))
+        rows = list(ex.map(one or _safe, domains))
     return sorted(rows, key=lambda r: (-r.get("potential", -1), -r.get("now", -1)))
 
 
@@ -77,8 +79,8 @@ def _safe(d: str) -> dict:
 def table(rows: list[dict]) -> str:
     lines = [f"{'domain':34s} {'HTTP':>4s} {'now':>4s} {'pot.':>4s}  verdict  category     why (top upside)"]
     for r in rows:
-        if "error" in r:
-            lines.append(f"{r['domain']:34s}  error: {r['error'][:80]}")
+        if "error" in r or "skipped" in r:
+            lines.append(f"{r['domain']:34s}  " + (f"error: {r['error']}" if "error" in r else f"skipped: {r['skipped']}")[:90])
             continue
         why = "; ".join(f"+{u['points']} {u['item_code']}" for u in r["upside"][:3]) or "-"
         lines.append(f"{r['domain']:34s} {str(r['status']):>4s} {r['now']:>4d} {r['potential']:>4d}  {r['verdict']:7s}  "
@@ -93,3 +95,96 @@ def dump(rows: list[dict]) -> str:
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(rows, indent=1, ensure_ascii=False), encoding="utf-8")
     return str(p)
+
+
+# ---- team sheet: triage every row still to check. The "⚑ TRIAGE" segment in Notes is the lock between teammates'
+# scanners: "scanning by X since T" while a scan runs, then the result. Taking it is a compare-and-set (the sheet
+# refuses the write if Notes changed meanwhile), so two scanners never take the same row. Human Notes text is kept.
+MARK = "⚑ TRIAGE"
+STALE = 20 * 60  # a "scanning" lock older than this was left by a scanner that died: anyone may take it over
+
+
+def _segs(notes) -> list[str]:
+    return [x.strip() for x in str(notes or "").split(" | ") if x.strip()]
+
+
+def _mark(notes) -> str:
+    return next((x for x in _segs(notes) if x.startswith(MARK)), "")
+
+
+def _with(notes, seg: str) -> str:
+    return " | ".join([x for x in _segs(notes) if not x.startswith(MARK)] + ([seg] if seg else []))
+
+
+def free(row: dict) -> bool:
+    """Still to check, nobody on it (Checked by empty or ours), not triaged yet, not locked by a live scanner."""
+    if str(row.get("Status", "")).strip() not in ("", "To check") or not autorun.ours(row):
+        return False
+    m = _mark(row.get("Notes"))
+    if not m:
+        return True
+    if not m.startswith(MARK + " scanning"):
+        return False  # already triaged, by anyone
+    try:
+        since = datetime.fromisoformat(m.rsplit(" since ", 1)[1])
+    except (IndexError, ValueError):
+        return True
+    return (datetime.now(timezone.utc) - since).total_seconds() > STALE
+
+
+def sheet_domains(rows: list[dict]) -> list[str]:
+    out = []
+    for r in rows:
+        try:
+            d = normalize_domain(str(r.get("Domain", "")))
+        except ValueError:
+            continue
+        if d not in out and free(r):
+            out.append(d)
+    return out
+
+
+def lock(d: str) -> str | None:
+    """Take the row's triage lock. None when taken; otherwise why not (another scanner won, row changed)."""
+    cur = sheet.row(d, fresh=True)
+    if cur is None:
+        return "no longer in the team sheet"
+    if not free(cur):
+        return "taken by another scanner or already checked"
+    old = cur.get("Notes", "")
+    seg = f"{MARK} scanning by {sheet.ME} since {utcnow()}"
+    try:
+        sheet.write(d, [{"col": "Notes", "old": old, "new": _with(old, seg)}], False)
+    except RuntimeError as e:  # someone wrote Notes first: their lock wins
+        return f"lost the lock: {str(e)[:100]}"
+    return None
+
+
+def release(d: str, r: dict) -> None:
+    """Replace our lock with the result, so no scanner repeats the row. A failed scan drops the lock so others may
+    retry. If our lock is gone (taken over as stale), the row is left alone."""
+    old = (sheet.row(d, fresh=True) or {}).get("Notes", "")
+    if not _mark(old).startswith(f"{MARK} scanning by {sheet.ME} since"):
+        return
+    seg = "" if "error" in r else (f"{MARK} {utcnow()[:10]} by {sheet.ME}: now {r['now']}, potensi {r['potential']}/20"
+                                   f" -> {r['verdict']} (estimasi)")
+    try:
+        sheet.write(d, [{"col": "Notes", "old": old, "new": _with(old, seg)}], False)
+    except RuntimeError:
+        pass  # a teammate edited Notes meanwhile: the lock goes stale and the row is retried later
+
+
+def _locked(d: str) -> dict:
+    if why := lock(d):
+        return {"domain": d, "skipped": why}
+    r = _safe(d)
+    try:
+        release(d, r)
+    except Exception as e:  # sheet down: the scan result is still saved locally
+        r["sheet"] = f"result not written: {type(e).__name__}"
+    return r
+
+
+def run_sheet(workers: int = 4) -> list[dict]:
+    """Every team-sheet row still to check that no other scanner has, each scanned under the sheet lock."""
+    return run(sheet_domains(sheet.rows(fresh=True)), workers, one=_locked)
