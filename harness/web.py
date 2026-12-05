@@ -185,6 +185,16 @@ def start_run(seed: str, body: dict, trigger: str = "manual") -> str | None:
     return None
 
 
+def seed_score(seed: str) -> dict:
+    """Indicative estimate from the built claims.json (same rules as the dashboard: C.estimate). Never the final score."""
+    try:
+        cl = json.loads((vault.OUT / seed / "claims.json").read_text(encoding="utf-8")).get("claims") or []
+    except (OSError, ValueError):
+        return {"estimate": None, "codes": []}
+    known = [c for c in cl if c.get("item_code") in C.ITEMS]  # a hand-edited unknown code scores nothing (and would crash estimate)
+    return {"estimate": C.estimate(known)["capped"], "codes": [c.get("item_code") for c in cl]}
+
+
 # Seeds page "Rebuild all": `harness dossier` (claims.json + dossier.pdf + dashboard from saved artifacts, no request to
 # any site) for every seed that was built before, one at a time, so new claim rules reach every submission file.
 REBUILD: dict = {"running": False, "total": 0, "done": [], "failed": [], "skipped": [], "current": None, "finished": None}
@@ -328,8 +338,8 @@ class H(BaseHTTPRequestHandler):
             if parts[1:] == ["rebuild"]:
                 return self._json(200, {**REBUILD, "built": len(rebuild_targets())})
             if parts[1:] == ["seeds"]:
-                return self._json(200, {"seeds": [{"seed": x, **state(x), "dashboard": (vault.OUT / x / "dashboard.html").exists()}
-                                                  for x in seeds()]})
+                return self._json(200, {"seeds": [{"seed": x, **state(x), "dashboard": (vault.OUT / x / "dashboard.html").exists(),
+                                                   **seed_score(x)} for x in seeds()]})
             if len(parts) == 3 and (s := self._seed(parts[1])):
                 if parts[2] == "sessions":
                     return self._json(200, {"sessions": sessions(s)})

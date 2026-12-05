@@ -11,6 +11,9 @@ CSS = theme.CSS + r"""
 .kv>p{grid-column:1/-1}
 .seedhead{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;padding:20px 20px 0}.seedhead h2{margin:0}
 #rb_st{padding:6px 20px 0}
+td.est{font:500 14px var(--mono);white-space:nowrap}td.est .dim{color:var(--gray-700)}#team_est{padding-top:4px;color:var(--gray-900)}
+@media(max-width:640px){#rows td.est::before{content:"Est. ";font:12px var(--sans);color:var(--gray-700)}}
+#sf_n:empty{display:none}
 .btns a.dl{display:inline-flex;align-items:center;height:36px;padding:0 14px;border-radius:var(--r-sm);font:500 14px var(--sans);
  text-decoration:none;border:1px solid var(--alpha-400);background:var(--bg-100);transition:background .15s}.btns a.dl:hover{background:var(--gray-100)}
 @media(max-width:640px){table:has(#rows) thead{display:none}#rows tr{display:grid;gap:8px;padding:12px 0;border-bottom:1px solid var(--alpha-400)}
@@ -84,8 +87,14 @@ name + "(auto)") so teammates' agents skip it, writes the results to the sheet f
 DeepSeek summary chat per domain. Cluster candidates still wait for your approval. Re-check flagged rows before you submit.</p>
 <p id=a_st style="margin:10px 0 0;font-size:13px"></p><div class=counts id=a_counts></div><div class=msg id=a_msg></div></section>
 <section class="card flush"><div class=seedhead><h2>All seeds</h2><button type=button id=rb>Rebuild all claims + dossiers</button></div>
-<p class=help id=rb_st aria-live=polite></p><p class=help id=empty hidden style="padding-bottom:20px">No seeds yet. Create one above.</p>
-<div style="margin-top:14px;border-top:1px solid var(--alpha-400)"><table><thead><tr><th>Seed</th><th>Last run</th><th></th></tr></thead>
+<p class=help id=rb_st aria-live=polite></p><p class=help id=team_est></p>
+<div class=sheet-tools style="padding:0 20px;margin-bottom:0"><input type=text id=sf_q placeholder="Filter domains" aria-label="Filter seeds by domain">
+<select id=sf_st aria-label="Show seeds"><option value="">All seeds</option><option value=built>Built (has claims.json)</option>
+<option value=unbuilt>Not built yet</option><option value=running>Running</option><option value=failed>Failed or interrupted</option></select>
+<select id=sf_sort aria-label="Sort seeds"><option value=name>Sort: domain</option><option value=est>Sort: estimate, high first</option>
+<option value=recent>Sort: last run, newest</option></select></div><p class=help id=sf_n style="padding:6px 20px 0"></p>
+<p class=help id=empty hidden style="padding-bottom:20px">No seeds yet. Create one above.</p>
+<div style="margin-top:14px;border-top:1px solid var(--alpha-400)"><table><thead><tr><th>Seed</th><th>Est.</th><th>Last run</th><th></th></tr></thead>
 <tbody id=rows></tbody></table></div></section>
 <section class=card style="margin-top:16px"><h2>Waiting for approval</h2><p class=help>Changes the agent or the harness wants to make
 in the team sheet. Nothing is written until you approve it.</p><div id=pend></div></section>
@@ -130,8 +139,21 @@ $("#a_on").onchange=async e=>{say($("#a_msg"),"",1);try{await api("/autorun",{en
 loadAuto();setInterval(loadAuto,5000);
 const TRIG={auto:"auto-run",manual:"manual",chat:"chat"};
 function when(s){if(!s)return"";const d=new Date(s);return isNaN(d)?"":d.toLocaleString([], {month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"})}
-async function loadSeeds(){const j=await api("/seeds");const tb=$("#rows");tb.replaceChildren();$("#empty").hidden=j.seeds.length>0;
- j.seeds.forEach(s=>{const tr=document.createElement("tr");tr.className="seedrow";const a=document.createElement("td");a.className="mono";a.textContent=s.seed;
+let SEEDS=[];
+async function loadSeeds(){const j=await api("/seeds");SEEDS=j.seeds;$("#empty").hidden=SEEDS.length>0;teamEstimate();renderSeeds()}
+/* indicative team total, handbook §6.1: cap 20 per cluster, best 4 clusters in full, 5th onward x0.5 (each seed taken as its own cluster) */
+function teamEstimate(){const v=SEEDS.map(s=>s.estimate).filter(x=>x!=null).sort((a,b)=>b-a),el2=$("#team_est");
+ if(!v.length){el2.textContent="";return}const t=v.slice(0,4).reduce((a,b)=>a+b,0)+v.slice(4).reduce((a,b)=>a+b,0)*0.5;
+ el2.textContent="Team estimate: "+t+" from "+v.length+" built seed(s): best 4 count in full, the rest x0.5, each seed taken as its own cluster. Indicative only; the committee sets the score."}
+["#sf_q","#sf_st","#sf_sort"].forEach(s=>$(s).addEventListener("input",renderSeeds));
+function renderSeeds(){const q=$("#sf_q").value.trim().toLowerCase(),f=$("#sf_st").value,o=$("#sf_sort").value,tb=$("#rows");tb.replaceChildren();
+ const keep=s=>s.seed.includes(q)&&(!f||(f=="built"?s.estimate!=null:f=="unbuilt"?s.estimate==null:f=="running"?s.state=="running":["failed","interrupted"].includes(s.state)));
+ const list=SEEDS.filter(keep).sort(o=="est"?(a,b)=>(b.estimate??-1)-(a.estimate??-1)||a.seed.localeCompare(b.seed):
+  o=="recent"?(a,b)=>String(b.finished||b.started||"").localeCompare(String(a.finished||a.started||"")):(a,b)=>a.seed.localeCompare(b.seed));
+ $("#sf_n").textContent=list.length==SEEDS.length?"":"Showing "+list.length+" of "+SEEDS.length+".";
+ list.forEach(s=>{const tr=document.createElement("tr");tr.className="seedrow";const a=document.createElement("td");a.className="mono";a.textContent=s.seed;
+  const e=el("td","est");if(s.estimate==null){e.append(el("span","dim","—"));e.title="Not built yet"}
+  else{e.append(el("b","",String(s.estimate)),el("span","dim","/20"));e.title="Estimate from claims.json: "+(s.codes.join(", ")||"no claims")}
   const b0=document.createElement("td"),b=el("div","lr");b0.appendChild(b);b.appendChild(pill(s.state));
   if(s.trigger){const t=el("span","trig "+(s.trigger=="auto"?"auto":""),TRIG[s.trigger]||s.trigger);
    t.title=s.trigger=="auto"?"Started by Auto-run on the Seeds page":s.trigger=="chat"?"Started from the DeepSeek chat":"Started by a person on the Run page";b.appendChild(t)}
@@ -140,7 +162,7 @@ async function loadSeeds(){const j=await api("/seeds");const tb=$("#rows");tb.re
   const l=document.createElement("td"),w=document.createElement("div");w.className="acts";l.appendChild(w);
   [["Edit & run","/seed/"],["Dashboard","/"+s.seed+"/dashboard.html"],["Ask DeepSeek","/chat/"]].forEach(([t,u],i)=>{
    const x=document.createElement("a");x.textContent=t;x.href=i==1?u:u+s.seed;if(i==1&&!s.dashboard)return;w.appendChild(x)});
-  tr.append(a,b0,l);tb.appendChild(tr)})}
+  tr.append(a,e,b0,l);tb.appendChild(tr)})}
 loadSeeds();setInterval(loadSeeds,10000);
 /* Rebuild all: claims.json + dossier.pdf + dashboard for every built seed, from saved evidence, with the current rules */
 async function loadRebuild(){let j;try{j=await api("/rebuild")}catch(x){return}const b=$("#rb"),st=$("#rb_st");
