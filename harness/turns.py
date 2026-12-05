@@ -16,11 +16,16 @@ KINDS = ("stage", "capture", "browse", "sheet", "read")
 AUTO_PROMPT = """AUTO MODE is on: the team left you working alone. Every read-only action you propose runs at once, without a click.
 Work through the seed until the evidence is complete: open the home page, find and open the deposit/payment page,
 look for bank, e-wallet, QRIS and VA details, check promo and contact pages, re-run a stage when its artifact is stale or failed.
-Take one action per answer and say in one line why. When you are done, propose one team sheet update (it is queued for a
+Take one action per answer (two if they are independent and serve the same question) and say in one line why. When you are done, propose one team sheet update (it is queued for a
 human to approve, never written by you), then write a short final summary with NO action block: that ends the run."""
 SID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 TURNS: dict[tuple, "Turn"] = {}
 _lock = threading.Lock()
+
+
+def fail_key(a: dict) -> str:
+    """Identity of an action for repeat-failure tracking: everything but the model's free-text reason."""
+    return json.dumps({k: v for k, v in a.items() if k != "why"}, sort_keys=True, ensure_ascii=False)
 
 
 def path(seed, sid):
@@ -50,6 +55,26 @@ def actions(text: str) -> list:
         except ValueError:
             a = None
         out.append(a if isinstance(a, dict) and a.get("action") in KINDS else None)
+    return out
+
+
+PER_ANSWER = 2  # team decision: up to two independent actions per answer
+
+
+def runnable(acts: list, auto: bool) -> list[tuple[int, dict]]:
+    """The actions of one answer that run without a click: up to PER_ANSWER valid ones in auto mode (only local file
+    reads otherwise). Browser steps depend on the page the previous step left, so at most one of them per answer."""
+    out, browse = [], False
+    for k, a in enumerate(acts):
+        if not a or not (auto or a["action"] == "read"):
+            continue
+        if a["action"] == "browse":
+            if browse:
+                continue
+            browse = True
+        out.append((k, a))
+        if len(out) == PER_ANSWER:
+            break
     return out
 
 
@@ -139,18 +164,45 @@ class Turn:
                 self.add({"role": "user", "ui": "note", "content": "Stopped. Ask again or click Run on a card to continue."})
                 return
             idx, answer = self.generate()
-            acts = actions(answer)
-            k = next((k for k, a in enumerate(acts) if a), None)
-            if k is None or self.stopped or not (self.auto or acts[k]["action"] == "read"):  # reading a local file is always safe
+            todo = runnable(actions(answer), self.auto)
+            if not todo or self.stopped:
                 return
-            if self.budget <= 0:
-                self.add({"role": "user", "ui": "note",
-                          "content": f"Auto mode paused after {AUTO_STEPS} actions. Send a message or click Run to continue."})
-                return
-            self.budget -= 1
-            self.act(idx, k, acts[k], "auto")
+            for k, a in todo:
+                if self.stopped:
+                    break
+                if self.budget <= 0:
+                    self.add({"role": "user", "ui": "note",
+                              "content": f"Auto mode paused after {AUTO_STEPS} actions. Send a message or click Run to continue."})
+                    return
+                self.budget -= 1
+                self.act(idx, k, a, "auto")
 
     def act(self, idx: int, k: int, a: dict, how: str):
+        """Run one action. Remembers failures per exact action: in auto mode a third try after two identical
+        failures is refused (a deterministic error will not fix itself). A human click always runs it."""
+        key = fail_key(a)
+        sess = load(self.seed, self.sid)
+        f = sess.get("failures", {}).get(key)
+        if how == "auto" and f and f["n"] >= 2:
+            self.mark(idx, k, how)
+            self.add({"role": "user", "ui": "run", "label": label(a, self.seed), "ok": False, "tail": f["err"][:300],
+                      "content": f"[harness] Not run: this exact action already failed {f['n']} times with the same error:\n"
+                                 f"{f['err'][:500]}\nThe failure is deterministic. Do not propose it again; tell the user "
+                                 "what must be fixed outside your control, then continue with other evidence or finish."})
+            return
+        self._act(idx, k, a, how)
+        sess = load(self.seed, self.sid)
+        last = sess["messages"][-1] if sess["messages"] else {}
+        fails = sess.setdefault("failures", {})
+        if last.get("ui") == "run" and last.get("ok") is False:
+            err = (last.get("tail") or last.get("content") or "")[:500]
+            prev = fails.get(key)
+            fails[key] = {"err": err, "n": prev["n"] + 1 if prev and prev["err"] == err else 1}
+        else:
+            fails.pop(key, None)
+        save(self.seed, self.sid, sess)
+
+    def _act(self, idx: int, k: int, a: dict, how: str):
         from . import web  # late import: web imports this module
         self.mark(idx, k, how)
         self.emit(t="acting", idx=idx, k=k)

@@ -152,6 +152,7 @@ button{font-family:var(--sans)}
 .chip{height:32px;padding:0 12px;border-radius:999px;border:1px solid var(--alpha-400);background:var(--bg-100);color:var(--gray-1000);
   font-size:13px;cursor:pointer;transition:background .15s,border-color .15s}
 .chip:hover{background:var(--gray-100);border-color:var(--gray-500)}
+.chip.run{border-color:var(--blue-700);color:var(--blue-900)}
 
 .composer{padding:0 24px 18px}
 .box{max-width:760px;margin:0 auto;background:#232323;border:1px solid rgba(255,255,255,.18);box-shadow:0 8px 28px rgba(0,0,0,.45);border-radius:var(--r-lg);
@@ -242,7 +243,7 @@ body:not(.nerd) .stats,body:not(.nerd) .totals,body:not(.nerd) .think .tm{displa
 <header class="top">
   <div class="crumb"><a href="/" aria-label="All seeds">Judol recon</a><span class="slash" aria-hidden="true">/</span>
     <span class="seed">__SEED__</span><span class="badge">read-only</span></div>
-  <nav aria-label="Seed pages"><a href="/">Seeds</a><a href="/seed/__SEED__">Run</a><a href="/__SEED__/dashboard.html">Dashboard</a><a href="/chat/__SEED__" aria-current="page">DeepSeek</a><button class="nerd-btn" id="nerd" type="button" aria-pressed="false" title="Show token speed, token counts and timers"><span class="dot" aria-hidden="true"></span>Stats</button></nav>
+  <nav aria-label="Seed pages"><a href="/seed/__SEED__">Run</a><a href="/__SEED__/dashboard.html">Dashboard</a><a href="/chat/__SEED__" aria-current="page">DeepSeek</a><button class="nerd-btn" id="nerd" type="button" aria-pressed="false" title="Show token speed, token counts and timers"><span class="dot" aria-hidden="true"></span>Stats</button></nav>
 </header>
 
 <div class="app" id="app">
@@ -275,7 +276,7 @@ body:not(.nerd) .stats,body:not(.nerd) .totals,body:not(.nerd) .think .tm{displa
         <textarea id="q" rows="1" placeholder="Ask about this seed's evidence…"></textarea>
         <div class="bar"><div class="ctx" id="ctx" aria-label="Files in the conversation"></div>
           <label class="auto" title="Leave it working: every read-only action (browser steps, stage re-runs, captures) runs without a click, up to 30 per question. It keeps going with the tab closed. Team sheet edits are queued for your approval.">
-            <input type="checkbox" id="auto"><span class="sw" aria-hidden="true"></span>Auto mode</label>
+            <input type="checkbox" id="auto" checked><span class="sw" aria-hidden="true"></span>Auto mode</label>
           <button class="btn" id="stop" type="button">Stop</button>
           <button class="btn primary" id="send" type="submit">Send
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
@@ -631,9 +632,17 @@ async function ask(q){if(busy||!q.trim())return;$("#chips").hidden=true;
  add("me",inline(q).replace(/\n/g,"<br>"));stick(true);
  try{await post("/turn",{sid,op:"ask",text:q,auto:$("#auto").checked})}catch(e){add("err","Not sent: "+esc(e.message));return}
  msgs.push({role:"user",content:q});loadSessions();follow()}
+function chip(t,q,cls){const b=document.createElement("button");b.type="button";b.className="chip"+(cls?" "+cls:"");
+ b.textContent=t;b.title=q||t;b.onclick=()=>ask(q||t);$("#chips").appendChild(b)}
 ["Ringkas temuan utama situs ini","Klaim mana yang paling lemah dan kenapa?","Apa saja instrumen pembayaran yang terbukti?",
- "Apa yang perlu dicek manual sebelum submit?"].forEach(t=>{const b=document.createElement("button");b.type="button";b.className="chip";
- b.textContent=t;b.onclick=()=>ask(t);$("#chips").appendChild(b)});
+ "Apa yang perlu dicek manual sebelum submit?"].forEach(t=>chip(t));
+/* run suggestions: DeepSeek proposes read-only actions on this seed; with Auto mode on they run at once */
+[["▶ Cari rekening, e-wallet, QRIS, VA di halaman deposit","Jalankan penelusuran read-only: buka halaman utama di browser, temukan halaman deposit atau pembayaran, lalu catat bank, e-wallet, QRIS dan VA yang terpampang beserta nama pemiliknya."],
+ ["▶ Cari link alternatif dan mirror","Jalankan penelusuran read-only untuk menemukan halaman link alternatif, mirror, atau tautan APK di seed ini, lalu capture halamannya."],
+ ["▶ Ulangi stage yang gagal atau basi","Periksa stage mana yang gagal, dilewati, atau datanya basi, lalu jalankan ulang yang perlu satu per satu dan laporkan apa yang berubah."],
+ ["▶ Kuatkan bukti klaim yang lemah","Tentukan klaim yang buktinya paling lemah, lalu jalankan aksi read-only yang bisa menguatkannya: capture halaman, stage ulang, atau baca file mentah."]
+].forEach(([t,q])=>chip(t,q,"run"));
+{const a=$("#auto");a.checked=localStorage.getItem("jr-auto")!=="0";a.addEventListener("change",()=>localStorage.setItem("jr-auto",a.checked?"1":"0"))}
 const want=new URLSearchParams(location.search).get("s");
 loadSessions().then(list=>{const id=want||(list[0]||{}).id;if(id)openSession(id);else render()});
 const q=$("#q");q.addEventListener("input",()=>{q.style.height="auto";q.style.height=Math.min(q.scrollHeight,220)+"px"});

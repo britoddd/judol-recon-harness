@@ -100,7 +100,7 @@ def top(seed: str = "", here: str = "") -> str:
     crumb = f'<a href="/">{LOGO}</a><a href="/">Judol recon</a>'
     if seed:
         crumb += f'<span class=sl>/</span><span class=seed>{e(seed)}</span>'
-    nav = [("Seeds", "/", "home")]
+    nav = []  # the logo and "Judol recon" already lead to the Seeds page
     if seed:
         nav += [("Run", f"/seed/{e(seed)}", "run"), ("Dashboard", f"/{e(seed)}/dashboard.html", "dash"),
                 ("DeepSeek", f"/chat/{e(seed)}", "chat")]
