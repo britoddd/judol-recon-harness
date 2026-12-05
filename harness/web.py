@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import chat, dossier, inputs, live, model, sheet, turns, vault, webpages
+from . import autorun, chat, dossier, inputs, live, model, sheet, turns, vault, webpages
 from . import claims as C
 from .net import utcnow
 from .parsers import normalize_domain, redact
@@ -117,12 +117,33 @@ def seeds() -> list[str]:
     return sorted(p.name for p in vault.OUT.iterdir() if p.is_dir() and not p.name.startswith("_")) if vault.OUT.is_dir() else []
 
 
+def last_run(seed: str) -> dict:
+    """Who started the seed's latest run (manual click/chat, or auto-run), when, and how it ended. Kept on disk so
+    the Seeds page still shows it after a restart."""
+    return vault.load(seed, "last_run", {}) or {}
+
+
 def state(seed: str) -> dict:
     r = RUNS.get(seed)
-    if not r:
-        return {"state": "idle", "cmd": None}
+    lr = last_run(seed)
+    meta = {"trigger": lr.get("trigger"), "started": lr.get("started"), "finished": lr.get("finished")}
+    if not r:  # not started by this server process: report the last recorded run, if any
+        st = lr.get("result") or ("interrupted" if lr.get("started") else "idle")  # interrupted: server stopped mid-run
+        return {"state": st, "cmd": lr.get("cmd"), **meta}
     code = r["proc"].poll()
-    return {"state": "running" if code is None else ("done" if code == 0 else "failed"), "cmd": r["cmd"]}
+    st = "running" if code is None else ("done" if code == 0 else "failed")
+    if st != "running" and not lr.get("finished") and lr.get("started") == r["started"]:
+        lr.update(finished=utcnow(), result=st)
+        vault.save(seed, "last_run", lr)
+        meta["finished"] = lr["finished"]
+    return {"state": st, "cmd": r["cmd"], **meta}
+
+
+def stop_run(seed: str):
+    r = RUNS.get(seed)
+    if r and r["proc"].poll() is None:
+        r["proc"].kill()
+        r["proc"].wait()
 
 
 def command(body: dict) -> tuple[list[str] | None, str | None]:
@@ -143,18 +164,22 @@ def command(body: dict) -> tuple[list[str] | None, str | None]:
     return None, "unknown command"
 
 
-def start_run(seed: str, body: dict) -> str | None:
+def start_run(seed: str, body: dict, trigger: str = "manual") -> str | None:
+    """trigger: "manual" (a click on the Run page or a chat action) or "auto" (the Seeds page auto-run)."""
     argv, err = command(body)
     if err:
         return err
     if state(seed)["state"] == "running":
         return "a run is already in progress for this seed"
     log = open(vault.ddir(seed) / "run.log", "w", encoding="utf-8")
-    log.write(f"$ harness {' '.join(argv)} --domain {seed}\n")
+    log.write(f"$ harness {' '.join(argv)} --domain {seed}   ({trigger} run)\n")
     log.flush()
     proc = subprocess.Popen([sys.executable, "-u", "-m", "harness", *argv, "--domain", seed],
                             stdout=log, stderr=subprocess.STDOUT, cwd=APP_DIR)
-    RUNS[seed] = {"proc": proc, "cmd": " ".join(argv)}
+    started = utcnow()
+    RUNS[seed] = {"proc": proc, "cmd": " ".join(argv), "started": started}
+    vault.save(seed, "last_run", {"trigger": trigger, "cmd": " ".join(argv), "started": started,
+                                  "finished": None, "result": None})
     return None
 
 
@@ -264,6 +289,8 @@ class H(BaseHTTPRequestHandler):
                 return self._json(200, inputs.team())
             if parts[1:] == ["sheet"]:
                 return self._json(200, sheet_state())
+            if parts[1:] == ["autorun"]:
+                return self._json(200, {**autorun.load(), "sheet": sheet.enabled()})
             if parts[1:] == ["seeds"]:
                 return self._json(200, {"seeds": [{"seed": x, **state(x), "dashboard": (vault.OUT / x / "dashboard.html").exists()}
                                                   for x in seeds()]})
@@ -319,6 +346,10 @@ class H(BaseHTTPRequestHandler):
             return self._json(400, {"error": "; ".join(err)}) if err else self._json(200, t)
         if parts == ["api", "sheet"]:
             return self._json(*sheet_op(None, body))
+        if parts == ["api", "autorun"]:
+            if body.get("enabled") and not sheet.enabled():
+                return self._json(409, {"error": "connect the team sheet first (SHEET_URL, SHEET_TOKEN in secrets.env)"})
+            return self._json(200, autorun.set_enabled(bool(body.get("enabled"))))
         if parts == ["api", "new"]:
             try:
                 seed = normalize_domain(str(body.get("seed_domain", "")))
@@ -389,4 +420,5 @@ class H(BaseHTTPRequestHandler):
 
 def run(host="0.0.0.0", port=8000):
     print(f"Web UI on port {port}. From your PC: ssh -L {port}:localhost:{port} <user>@<vm>, then open http://localhost:{port}/")
+    autorun.start(start_run, state, stop_run)  # idles until switched on from the Seeds page
     ThreadingHTTPServer((host, port), H).serve_forever()

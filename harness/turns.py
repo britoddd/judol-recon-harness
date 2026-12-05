@@ -178,7 +178,7 @@ class Turn:
         f = str(a.get("stage", "")).rstrip("_") + ".json" if a["action"] == "stage" else "screenshots.json"
         art_path = vault.ddir(self.seed) / f
         before = art_path.stat().st_mtime if art_path.exists() else None
-        err = web.start_run(self.seed, req)
+        err = web.start_run(self.seed, req, trigger="chat")  # started by the DeepSeek chat (a click or its Auto mode)
         if err:
             self.add({"role": "user", "ui": "run", "label": lab, "ok": False,
                       "content": f"[harness] Run could not start: {lab}: {err}\n\nTell me what happened."})
