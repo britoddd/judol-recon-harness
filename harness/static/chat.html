@@ -266,6 +266,7 @@ body:not(.nerd) .stats,body:not(.nerd) .totals,body:not(.nerd) .think .tm{displa
       <button class="btn primary sm" id="build" type="button">Build PDF + JSON</button>
       <button class="btn sm" id="edit-dossier" type="button">Dossier edits</button></div>
     <div class="build-st" id="build-st" aria-live="polite"></div>
+    <div class="out-actions" id="submit-files"></div>
     <div id="outputs"></div>
     <div class="sess-h ev-h"><h2>Chats</h2><button class="btn sm" id="new-chat" type="button">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New</button></div>
@@ -372,7 +373,17 @@ function renderFiles(){const q=$("#filter").value.toLowerCase(),f=$("#files"),o=
  outs.forEach(x=>o.appendChild(fileBtn(x,x.path.startsWith("reports/")?"draft · "+x.path.slice(8):null)));
  FILES.filter(x=>!isOutput(x.path)&&x.path.toLowerCase().includes(q)).forEach(x=>{const g=group(x.path);
   if(g!==last){const h=document.createElement("div");h.className="group";h.textContent=g;f.appendChild(h);last=g}
-  f.appendChild(fileBtn(x))})}
+  f.appendChild(fileBtn(x))})
+ const sf=$("#submit-files"),has=p=>FILES.some(x=>x.path===p);sf.replaceChildren();
+ if(has("claims.json")){const c=document.createElement("button");c.type="button";c.className="btn sm";c.textContent="Copy claims.json";
+  c.onclick=()=>copyClaims(c);sf.append(c,dlLink("claims.json","btn sm"))}
+ if(has("dossier.pdf"))sf.appendChild(dlLink("dossier.pdf","btn sm"))}
+async function copyClaims(b){const t=await (await fetch("/"+SEED+"/claims.json",{cache:"no-store"})).text();
+ try{await navigator.clipboard.writeText(t)}catch(e){const a=document.createElement("textarea");a.value=t;document.body.appendChild(a);a.select();document.execCommand("copy");a.remove()}
+ const l=b.textContent;b.textContent="Copied";setTimeout(()=>b.textContent=l,1500)}
+/* submission files download named after the site, e.g. apinaga.io-claims.json */
+function dlLink(file,cls){const a=document.createElement("a");a.className=cls;a.href="/"+SEED+"/"+file+"?v="+Date.now();
+ a.download=SEED+"-"+file;a.textContent="Download "+file.split(".").pop().toUpperCase();a.title="Saves as "+a.download;return a}
 const ORDER=["Stage artifacts","Report drafts","Raw responses","Screenshots"],gi=g=>{const i=ORDER.indexOf(g);return i<0?ORDER.length:i};
 const loadFiles=()=>fetch(API+"/files").then(r=>r.json()).then(j=>{FILES=j.files.sort((a,b)=>gi(group(a.path))-gi(group(b.path))||group(a.path).localeCompare(group(b.path))||a.path.localeCompare(b.path));renderFiles()});
 loadFiles();

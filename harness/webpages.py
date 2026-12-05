@@ -9,6 +9,8 @@ CSS = theme.CSS + r"""
  transition:background .15s,color .15s}.acts a:hover{color:var(--gray-1000);background:var(--gray-100)}
 .cmd{color:var(--gray-700);font:12px var(--mono)}.lr{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
 .kv>p{grid-column:1/-1}
+.btns a.dl{display:inline-flex;align-items:center;height:36px;padding:0 14px;border-radius:var(--r-sm);font:500 14px var(--sans);
+ text-decoration:none;border:1px solid var(--alpha-400);background:var(--bg-100);transition:background .15s}.btns a.dl:hover{background:var(--gray-100)}
 @media(max-width:640px){table:has(#rows) thead{display:none}#rows tr{display:grid;gap:8px;padding:12px 0;border-bottom:1px solid var(--alpha-400)}
  #rows tr:last-child{border-bottom:0}#rows td{border:0;padding:0 16px}.acts{justify-content:flex-start}.acts a{padding:6px 12px}}
 .cands{list-style:none;padding:0;margin:10px 0 0;border:1px solid var(--alpha-400);border-radius:var(--r-md)}
@@ -172,7 +174,7 @@ SEED = r"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="view
 <button type=button data-cmd=report>Draft abuse reports</button><button type=button data-cmd=dry>Dry run</button></div>
 <hr><h2>Cluster candidates</h2><p class=help id=c_help>None waiting.</p><ul class=cands id=cands></ul>
 <div class="btns mt"><button type=button id=approve data-cmd=cluster disabled>Approve &amp; validate these</button></div>
-<hr><h2>Outputs</h2><div class="links mt" id=outs style="margin-top:12px"></div></section>
+<hr><h2>Outputs</h2><div class=btns id=submit-files style="margin-top:12px"></div><div class="links mt" id=outs style="margin-top:12px"></div></section>
 <section class=card><h2>Team sheet</h2><p class=help>This domain's row in the team tracker.</p>
 <dl class=kv id=sh_row></dl><div class="btns"><button type=button id=sh_suggest>Suggest update from evidence</button>
 <button type=button id=sh_claim>Claim (Checked by me)</button></div><div class=msg id=sh_msg style="margin-top:8px"></div>
@@ -194,8 +196,18 @@ let timer;async function poll(){clearTimeout(timer);let s;try{s=await api("/"+SE
  const c=$("#cands");c.replaceChildren();s.candidates.forEach(x=>{const li=document.createElement("li");li.textContent=x.domain+" ";
   const sp=document.createElement("span");sp.textContent="via "+x.via.join(", ");li.appendChild(sp);c.appendChild(li)});
  $("#c_help").textContent=s.candidates.length?"Found from public signals and NOT fetched yet. Approving fetches each one read-only to compare signals.":"None waiting.";
+ const k=s.outputs.join();if(k!==outKey){outKey=k;const sf=$("#submit-files");sf.replaceChildren();
+  if(s.outputs.includes("claims.json")){const c=el("button","","Copy claims.json");c.type="button";c.onclick=()=>copyClaims(c);sf.append(c,dlLink("claims.json","dl"))}
+  if(s.outputs.includes("dossier.pdf"))sf.appendChild(dlLink("dossier.pdf","dl"))}
  const o=$("#outs");o.replaceChildren();if(!s.outputs.length)o.innerHTML='<p class=empty>Nothing built yet.</p>';s.outputs.forEach(p=>{const a=document.createElement("a");a.href="/"+SEED+"/"+p;a.textContent=p;o.appendChild(a)});
  timer=setTimeout(poll,s.state=="running"?1500:8000)}
+let outKey=null;
+async function copyClaims(b){const t=await (await fetch("/"+SEED+"/claims.json",{cache:"no-store"})).text();
+ try{await navigator.clipboard.writeText(t)}catch(e){const a=document.createElement("textarea");a.value=t;document.body.appendChild(a);a.select();document.execCommand("copy");a.remove()}
+ const l=b.textContent;b.textContent="Copied";setTimeout(()=>b.textContent=l,1500)}
+/* submission files download named after the site, e.g. apinaga.io-claims.json */
+function dlLink(file,cls){const a=document.createElement("a");a.className=cls;a.href="/"+SEED+"/"+file+"?v="+Date.now();
+ a.download=SEED+"-"+file;a.textContent="Download "+file.split(".").pop().toUpperCase();a.title="Saves as "+a.download;return a}
 poll();
 async function loadSheet(){const j=await api("/"+SEED+"/sheet"),kv=$("#sh_row");renderPending($("#sh_pend"),j.pending,loadSheet);
  $("#sh_suggest").disabled=$("#sh_claim").disabled=!j.enabled||!!j.error;if(sheetOff(kv,j))return;kv.replaceChildren();const r=j.rows[0];
