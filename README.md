@@ -186,6 +186,7 @@ A typical seed:
 | `make recon DOMAIN=site.com DRY=1` | Print planned requests, send nothing. |
 | `make ask DOMAIN=site.com` | Terminal chat with DeepSeek. |
 | `make hunt KEYWORD=gacor DAYS=3` | Look for new candidate domains in certificate logs. |
+| `make triage DOMAINS="a.com b.com"` (or `SITES=sites.txt`) | Quick score triage: cheap read-only stages only (~15-20 GET/HEAD per site, no crt.sh, nuclei, browser or DeepSeek). Prints claims already proven (now), likely extra items from a full run (potential), and dig / maybe / skip. Estimate only. |
 | `make doctor` / `make test` | Setup check / unit tests. |
 
 Each domain gets its own folder, `output/<domain>/`: stage JSON files, `raw/`, `screenshots/`, `chats/`,
