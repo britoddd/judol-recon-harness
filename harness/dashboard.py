@@ -10,7 +10,7 @@ from .stages import RECON
 CSS = theme.CSS + """
 .meta{display:flex;flex-wrap:wrap;gap:6px}.chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;
  border:1px solid var(--alpha-400);border-radius:999px;font-size:13px;color:var(--gray-900);background:var(--bg-100)}
-.chip b{color:var(--gray-1000);font-weight:500}.tag{font:500 10px var(--mono);color:var(--amber);border:1px solid rgba(245,165,36,.3);
+.chip b{color:var(--gray-1000);font-weight:500}.chip.sub{color:var(--green);border-color:rgba(98,192,115,.35);background:rgba(98,192,115,.08)}.chip.sub b{color:var(--green)}.tag{font:500 10px var(--mono);color:var(--amber);border:1px solid rgba(245,165,36,.3);
  border-radius:4px;padding:0 4px;margin-left:2px}
 .kpis{grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin-bottom:16px}
 .two{grid-template-columns:minmax(0,3fr) minmax(0,2fr);margin-bottom:16px;align-items:start}
@@ -156,7 +156,9 @@ def build(domain: str, inp: dict) -> str:
              f'<span class=chip>Category <b>{tagged("category_claim")}</b></span>'
              f'<span class=chip>Found <b>{tagged("found_at")}</b></span>'
              f'<span class=chip>Team <b>{e(str(inp.get("team")))}</b></span>'
-             f'<span class=chip>Submission <b>{e(str(inp.get("submission_id", "SUB-PENDING")))}</b></span></div></div>')
+             f'<span class=chip>Submission <b>{e(str(inp.get("submission_id", "SUB-PENDING")))}</b></span>'
+             + (f'<span class="chip sub">Submitted <b>{datetime.fromisoformat(sub["at"]).astimezone(C.WIB):%Y-%m-%d %H:%M} WIB</b></span>'
+                if (sub := vault.load(domain, "submitted", {})) else "") + '</div></div>')
 
     # KPI row
     pct = min(100, est["capped"] * 5)

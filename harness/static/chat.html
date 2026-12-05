@@ -234,7 +234,7 @@ body:not(.nerd) .stats,body:not(.nerd) .totals,body:not(.nerd) .think .tm{displa
 /* Output rows: file name, then small icon actions (copy / download) */
 .orow{display:flex;align-items:center;gap:2px}.orow .file{flex:1;min-width:0}
 .icon-btn.xs{width:26px;height:26px;flex:none}.icon-btn.xs svg{width:14px;height:14px}.icon-btn.done,.btn.done{color:var(--green-900)}
-.pv-acts{display:flex;gap:8px;flex:none}.pv-acts:empty{display:none}a.btn{text-decoration:none}
+.btn.subd{color:var(--green-900);border-color:rgba(98,192,115,.35);background:rgba(98,192,115,.08)}.pv-acts{display:flex;gap:8px;flex:none}.pv-acts:empty{display:none}a.btn{text-decoration:none}
 @media(max-width:560px){.pv-h .btn .lbl{display:none}.pv-h .btn{padding:0 9px}}
 .note{flex:none;font-size:12px;color:var(--amber-900);background:rgba(245,165,36,.08);border-bottom:1px solid var(--alpha-400);padding:7px 14px}
 .pv-b{flex:1;overflow:auto;min-height:0}
@@ -275,7 +275,8 @@ body:not(.nerd) .stats,body:not(.nerd) .totals,body:not(.nerd) .think .tm{displa
     <div class="out-actions">
       <button class="btn primary sm" id="build" type="button">Build PDF + JSON</button>
       <button class="btn sm" id="edit-dossier" type="button">Dossier edits</button>
-      <button class="btn sm" id="dl-both" type="button" hidden title="Download claims.json and dossier.pdf as two files">Download both</button></div>
+      <button class="btn sm" id="dl-both" type="button" hidden title="Download claims.json and dossier.pdf as two files">Download both</button>
+      <button class="btn sm" id="sub-btn" type="button">Mark as submitted</button></div>
     <div class="build-st" id="build-st" aria-live="polite"></div>
     <div id="outputs"></div>
     <div class="sess-h ev-h"><h2>Chats</h2><button class="btn sm" id="new-chat" type="button">
@@ -408,8 +409,17 @@ async function copyClaims(b){const t=await (await fetch("/"+SEED+"/claims.json",
 const ORDER=["Stage artifacts","Report drafts","Raw responses","Screenshots"],gi=g=>{const i=ORDER.indexOf(g);return i<0?ORDER.length:i};
 const loadFiles=()=>fetch(API+"/files").then(r=>r.json()).then(j=>{FILES=j.files.sort((a,b)=>gi(group(a.path))-gi(group(b.path))||group(a.path).localeCompare(group(b.path))||a.path.localeCompare(b.path));renderFiles();loadEst()});
 /* score estimate from the built claims.json (same rules as the Seeds page and dashboard); refreshed whenever files change */
-const loadEst=()=>fetch(API+"/status").then(r=>r.json()).then(s=>{const e=$("#est");e.hidden=s.estimate==null;if(s.estimate==null)return;
- e.textContent="Est. "+s.estimate+"/20";e.title="Indicative score estimate from claims.json (not final): "+(s.codes.join(", ")||"no claims")+". Opens the dashboard."}).catch(()=>{});
+const loadEst=()=>fetch(API+"/status").then(r=>r.json()).then(s=>{subState(s.submitted);const e=$("#est");e.hidden=s.estimate==null;if(s.estimate==null)return;
+ e.textContent="Est. "+s.estimate+"/20"+(s.submitted.at?" ✓":"");
+ e.title=(s.submitted.at?"Submitted "+new Date(s.submitted.at).toLocaleString()+". ":"")+"Indicative score estimate from claims.json (not final): "+(s.codes.join(", ")||"no claims")+". Opens the dashboard."}).catch(()=>{});
+/* "submitted" flag (same as the Seeds and Run pages): Rebuild all and auto-run then leave this seed's files alone */
+let SUB={};
+function subState(sub){SUB=sub||{};const b=$("#sub-btn"),on=!!SUB.at;b.textContent=on?"✓ Submitted":"Mark as submitted";b.classList.toggle("subd",on);
+ b.title=on?"Marked submitted "+new Date(SUB.at).toLocaleString()+(SUB.by?" by "+SUB.by:"")+". Click to unmark.":
+  "Flag this site as submitted to the committee. Rebuild all and auto-run then leave its files alone."}
+$("#sub-btn").onclick=async()=>{const on=!!SUB.at,st=$("#build-st");if(on&&!confirm("Unmark "+SEED+" as submitted?"))return;$("#sub-btn").disabled=true;
+ try{const j=await post("/submitted",{submitted:!on});st.className="build-st ok";st.textContent=(j.submitted.at?"Marked submitted":"Unmarked")+" · "+j.submitted.sheet+".";loadEst()}
+ catch(x){st.className="build-st bad";st.textContent=x.message}$("#sub-btn").disabled=false};
 loadFiles();
 $("#filter").oninput=renderFiles;
 

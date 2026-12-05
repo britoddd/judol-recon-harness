@@ -17,7 +17,7 @@ URL = os.environ.get("SHEET_URL", "").strip()
 TOKEN = os.environ.get("SHEET_TOKEN", "").strip()
 ME = os.environ.get("TEAM_MEMBER", "").strip() or "harness"
 EDITABLE = ("Category", "Hacked site", "WhatsApp", "Telegram", "Banks / e-wallets", "Status", "Checked by", "Notes",
-            "Confidence", "Same operator as")
+            "Confidence", "Same operator as", "Submitted at (WIB)")
 STATUS = ("To check", "Confirmed judol", "Not judol", "Reported", "Taken down")
 _cache: dict = {}
 

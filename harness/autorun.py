@@ -59,6 +59,8 @@ def set_enabled(on: bool) -> dict:
 
 
 def is_done(seed: str) -> bool:
+    if (vault.OUT / seed / "submitted.json").exists():  # flagged as submitted: never re-run, the sent files stay as they are
+        return True
     if not (vault.OUT / seed / "claims.json").exists():
         return False
     return "error" not in (vault.load(seed, "classify", {}) or {})

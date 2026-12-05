@@ -22,7 +22,7 @@ const NAMES = { judol: "Judol", manual: "Add manually", runs: "Runs" };
 const HEADERS = {
   judol: ["Found at (WIB)", "Domain", "URL", "Category", "Score", "Hacked site", "WhatsApp",
           "Telegram", "Phone numbers", "Banks / e-wallets", "Page title", "Found via",
-          "Status", "Checked by", "Notes", "Confidence", "Same operator as"],
+          "Status", "Checked by", "Notes", "Confidence", "Same operator as", "Submitted at (WIB)"],
   manual: ["Domain", "Added by", "Scraper result", "Score", "Checked at (WIB)"],
   runs: ["Run at (WIB)", "Sites checked", "New judol", "Total judol domains", "All labels"],
 };
@@ -30,7 +30,7 @@ const STATUS = ["To check", "Confirmed judol", "Not judol", "Reported", "Taken d
 const STATUS_COL = 13;
 // columns the harness may change; everything else stays the scraper's
 const HARNESS_EDITABLE = ["Category", "Hacked site", "WhatsApp", "Telegram", "Banks / e-wallets", "Status", "Checked by",
-                          "Notes", "Confidence", "Same operator as"];
+                          "Notes", "Confidence", "Same operator as", "Submitted at (WIB)"];
 
 function tab_(key) {
   const ss = SpreadsheetApp.getActive();
@@ -133,7 +133,12 @@ function harnessUpdate_(b) {
     const set = b.set || {};
     if (!dom) return json_({ ok: false, error: "no domain" });
     for (const k of Object.keys(set)) {
-      if (HARNESS_EDITABLE.indexOf(k) < 0 || h.indexOf(k) < 0) return json_({ ok: false, error: "column not editable: " + k });
+      if (HARNESS_EDITABLE.indexOf(k) < 0) return json_({ ok: false, error: "column not editable: " + k });
+      if (h.indexOf(k) < 0) {  // a newer harness column (e.g. "Submitted at (WIB)"): add its header at the end once
+        sh.getRange(1, h.length + 1).setValue(k);
+        h.push(k);
+        v.forEach((row, i) => { if (i > 0) row.push(""); });
+      }
     }
     const di = h.indexOf("Domain");
     let r = v.findIndex((row, i) => i > 0 && norm_(row[di]) === dom);
