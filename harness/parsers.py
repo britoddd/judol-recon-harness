@@ -139,7 +139,11 @@ KEYWORDS = [
     "slot gacor", "gacor", "maxwin", "rtp", "togel", "toto", "judi", "kasino", "casino", "sportsbook",
     "sabung ayam", "scatter", "bonus new member", "deposit", "withdraw", "wd", "depo", "pragmatic",
     "pg soft", "pgsoft", "habanero", "live casino", "tembak ikan", "bandar", "agen slot", "situs slot",
+    "jackpot", "rtp live", "jam gacor", "spadegaming", "microgaming", "joker123", "nolimit city",
 ]
+PROVIDERS = {"pragmatic", "pg soft", "pgsoft", "habanero", "spadegaming", "microgaming", "joker123", "nolimit city"}
+GAME_RX = r"(?<![a-z])(?:slot|casino|kasino|jackpot|rtp|gacor|maxwin|scatter)(?![a-z])"
+PAY_RX = r"(?<![a-z])(?:transfer\s+bank|e-?wallet|virtual\s+account)(?![a-z])"
 PASARAN = ["singapore", "sgp", "hongkong", "hk", "sydney", "sdy", "macau", "cambodia", "taiwan", "china", "japan"]
 
 
@@ -148,13 +152,16 @@ def content_signals(text: str) -> dict:
     kw = [k for k in KEYWORDS if re.search(rf"(?<![a-z]){re.escape(k)}(?![a-z])", t)]
     pas = [p for p in PASARAN if re.search(rf"(?<![a-z]){p}(?![a-z])", t)] if "togel" in t or "pasaran" in t else []
     rtp_pct = re.findall(r"\b\d{2}(?:[.,]\d{1,2})?\s?%", text)
+    # deposit rail: the word itself, or a payment name from the fixed list (GoPay, OVO, QRIS, DANA in a list, VA...)
+    dep = "deposit" in kw or "depo" in kw or bool(re.search(PAY_RX, t)) or bool(payment_mentions(text))
+    provider_game = bool(PROVIDERS & set(kw)) and bool(re.search(GAME_RX, t))  # e.g. "PG Soft" + "slot gacor"
     return {
         "keywords": kw,
-        "has_rtp_table": "rtp" in kw and len(rtp_pct) >= 3,
-        "has_deposit": "deposit" in kw or "depo" in kw,
+        "has_rtp_table": ("rtp" in kw or "rtp live" in kw) and len(rtp_pct) >= 3,
+        "has_deposit": dep,
         "has_withdraw": "withdraw" in kw or "wd" in kw,
         "pasaran": pas,
-        "judol_like": len(kw) >= 3 and ("deposit" in kw or "depo" in kw or "slot gacor" in kw or "togel" in kw),
+        "judol_like": len(kw) >= 3 and (dep or provider_game or "slot gacor" in kw or "togel" in kw),
     }
 
 
@@ -261,6 +268,7 @@ def payment_section(html: str) -> tuple[str, str] | None:
 
 # ---------- follow the gambling links ----------
 GAMBLING_RX = re.compile(r"(?i)slot|poker|togel|kasino|casino|betting|sportsbook|gambl|baccarat|roulette|sabung|"
+                         r"(?<![a-z])rtp(?![a-z])|gacor|jackpot|maxwin|scatter|pasaran|bocoran|"
                          r"(?<![a-z])judi(?![a-z])|t[aà]i[\s-]?x[iỉ]u|n[oổ][\s-]?h[uũ]")
 AFF_PATH_RX = re.compile(r"(?i)/(?:visit|go|goto|out|recommends|refer|aff)/[\w.-]+/?$")
 NO_FOLLOW_RX = re.compile(r"(?i)login|logout|signin|sign-in|register|wp-admin|wp-login|/cart|checkout|"

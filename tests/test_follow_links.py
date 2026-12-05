@@ -106,6 +106,22 @@ class T(unittest.TestCase):
         vault.save("unrelated.com", "trackers", {"ids": {"gtm": ["GTM-OTHER1"]}})
         self.assertEqual(cluster.candidates(self.ctx), {"other.xyz": ["vault:GTM-5MHK295J", "vault:favicon"]})
 
+    def test_rtp_and_jam_gacor_pages_are_followed(self):
+        home = '<nav><a href="/rtp-live/">RTP Live</a><a href="/jam-gacor/">Jam Gacor</a><a href="/about/">About</a></nav>'
+        self.assertEqual([x["url"] for x in p.gambling_links(home, "https://seed.asia/", "seed.asia")],
+                         ["https://seed.asia/rtp-live/", "https://seed.asia/jam-gacor/"])
+        table = "RTP Live hari ini: Gates of Olympus 96.5% | Mahjong Ways 97.1% | Starlight 95.8% | deposit"
+        self.assertTrue(p.content_signals(table)["has_rtp_table"])
+
+    def test_deposit_from_payment_names_and_provider_judol(self):
+        s = p.content_signals("Slot gacor hari ini dari PG Soft dan Pragmatic, jackpot maxwin. Bayar via GoPay, OVO, QRIS.")
+        self.assertTrue(s["has_deposit"])
+        self.assertTrue(s["judol_like"])
+        s = p.content_signals("Main slot dari PG Soft dan Pragmatic, jackpot besar.")  # no deposit word: provider + game
+        self.assertFalse(s["has_deposit"])
+        self.assertTrue(s["judol_like"])
+        self.assertFalse(p.content_signals("Ada dana bantuan untuk usaha mandiri warga.")["has_deposit"])
+
     def test_min_deposit_word_orders(self):
         self.assertEqual(p.pay_extras("Minimum deposit: Rp 25.000")["min_deposit"], "Minimum deposit: Rp 25.000")
         self.assertEqual(p.pay_extras("minimal depo 10rb")["min_deposit"], "minimal depo 10rb")
