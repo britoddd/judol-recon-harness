@@ -33,6 +33,7 @@ button{font-family:var(--sans)}
 .crumb .slash{color:var(--gray-500);font-size:20px;font-weight:200}
 .crumb .seed{font:500 14px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .badge{font:500 11px var(--mono);color:var(--gray-900);border:1px solid var(--alpha-400);border-radius:999px;padding:1px 8px;white-space:nowrap}
+.badge.v2{flex:none;color:var(--blue-900);border-color:currentColor;font-weight:600}.badge.v2[hidden]{display:none}
 .badge.est{flex:none;color:var(--gray-1000);border-color:var(--gray-500);transition:background .15s}.badge.est:hover{background:var(--gray-100)}.badge.est[hidden]{display:none}
 .top nav{margin-left:auto;display:flex;gap:4px;flex:none}
 .top nav a{color:var(--gray-900);padding:6px 10px;border-radius:var(--r-sm);transition:background .15s,color .15s}
@@ -263,7 +264,7 @@ body:not(.nerd) .stats,body:not(.nerd) .totals,body:not(.nerd) .think .tm{displa
 <body>
 <header class="top">
   <div class="crumb"><a href="/" aria-label="All seeds">Judol recon</a><span class="slash" aria-hidden="true">/</span>
-    <span class="seed">__SEED__</span><a class="badge est" id="est" href="/__SEED__/dashboard.html" hidden></a><span class="badge">read-only</span></div>
+    <span class="seed">__SEED__</span><span class="badge v2" id="v2" hidden title="Analysed with harness v2: follows gambling links one click down, reads payment methods from guide pages, tells main judol content from footer/partner inserts. Re-run recon to upgrade a site without this badge.">v2</span><a class="badge est" id="est" href="/__SEED__/dashboard.html" hidden></a><span class="badge">read-only</span></div>
   <nav aria-label="Seed pages"><button class="nerd-btn files-btn" id="files-btn" type="button" aria-expanded="false" aria-controls="sidebar">Files</button><a href="/seed/__SEED__">Run</a><a href="/__SEED__/dashboard.html">Dashboard</a><a href="/chat/__SEED__" aria-current="page">DeepSeek</a><button class="nerd-btn" id="nerd" type="button" aria-pressed="false" title="Show token speed, token counts and timers"><span class="dot" aria-hidden="true"></span>Stats</button></nav>
 </header>
 
@@ -409,7 +410,7 @@ async function copyClaims(b){const t=await (await fetch("/"+SEED+"/claims.json",
 const ORDER=["Stage artifacts","Report drafts","Raw responses","Screenshots"],gi=g=>{const i=ORDER.indexOf(g);return i<0?ORDER.length:i};
 const loadFiles=()=>fetch(API+"/files").then(r=>r.json()).then(j=>{FILES=j.files.sort((a,b)=>gi(group(a.path))-gi(group(b.path))||group(a.path).localeCompare(group(b.path))||a.path.localeCompare(b.path));renderFiles();loadEst()});
 /* score estimate from the built claims.json (same rules as the Seeds page and dashboard); refreshed whenever files change */
-const loadEst=()=>fetch(API+"/status").then(r=>r.json()).then(s=>{subState(s.submitted);const e=$("#est");e.hidden=s.estimate==null;if(s.estimate==null)return;
+const loadEst=()=>fetch(API+"/status").then(r=>r.json()).then(s=>{subState(s.submitted);$("#v2").hidden=!(s.v>=2);const e=$("#est");e.hidden=s.estimate==null;if(s.estimate==null)return;
  e.textContent="Est. "+s.estimate+"/20"+(s.submitted.at?" ✓":"");
  e.title=(s.submitted.at?"Submitted "+new Date(s.submitted.at).toLocaleString()+". ":"")+"Indicative score estimate from claims.json (not final): "+(s.codes.join(", ")||"no claims")+". Opens the dashboard."}).catch(()=>{});
 /* "submitted" flag (same as the Seeds and Run pages): Rebuild all and auto-run then leave this seed's files alone */
