@@ -1,4 +1,4 @@
-"""Team progress sheet (Google Sheets through the scraper's Apps Script web app + tools/sheet_webapp.gs).
+"""Team progress sheet (Google Sheets through the scraper's Apps Script web app + tools/Code.gs).
 Reading is free. Every write is a proposal with old -> new values that a human approves (web UI or a chat card);
 the web app refuses a write if a teammate changed one of those cells in the meantime.
 This talks only to the team's own sheet, never to a target."""
