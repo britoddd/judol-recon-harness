@@ -25,7 +25,5 @@ dashboard:    ; $(RUN) dashboard $(FLAGS)
 ask:          ; $(subst docker run --rm,docker run --rm -it,$(RUN)) chat $(FLAGS)
 # Web UI (dashboards + DeepSeek chat), published on the VM's 127.0.0.1 only.
 # From your PC: ssh -L 8000:localhost:8000 <user>@<vm>, then open http://localhost:8000/
-BIND ?= 127.0.0.1
-serve:        ; @if [ "$(BIND)" != "127.0.0.1" ] && [ -z "$$WEB_TOKEN" ]; then echo "LAN mode needs a token: WEB_TOKEN=$$(openssl rand -hex 16) make serve BIND=$(BIND)"; exit 1; fi
-	mkdir -p $(OUT) && docker run --rm -it -p $(BIND):8000:8000 -e WEB_TOKEN -e NETRA_API_KEY $(if $(wildcard $(ENVFILE)),--env-file $(ENVFILE)) -v $(OUT):/work/output $(IMAGE) web
+serve:        ; mkdir -p $(OUT) && docker run --rm -it -p 127.0.0.1:8000:8000 -e NETRA_API_KEY $(if $(wildcard $(ENVFILE)),--env-file $(ENVFILE)) -v $(OUT):/work/output $(IMAGE) web
 test:         ; docker run --rm --entrypoint python $(IMAGE) -m unittest discover -s tests -v

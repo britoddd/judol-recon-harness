@@ -2,13 +2,10 @@
 Binds inside the container; the Makefile publishes it on the VM's 127.0.0.1 only (reach it through an SSH tunnel).
 It never contacts a target: the model sees only local evidence files, same as `make ask`."""
 import json
-import hmac
 import mimetypes
-import os
 import re
 import subprocess
 import sys
-from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
@@ -95,7 +92,6 @@ def start_run(seed: str, body: dict) -> str | None:
     return None
 
 
-TOKEN = os.environ.get("WEB_TOKEN", "")
 SID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
@@ -160,28 +156,7 @@ class H(BaseHTTPRequestHandler):
             return None
         return d if d in seeds() else None
 
-    def _authed(self) -> bool:
-        """With WEB_TOKEN set (LAN mode), every request needs the token cookie. ?token=... once sets it."""
-        if not TOKEN:
-            return True
-        jar = cookies.SimpleCookie(self.headers.get("Cookie") or "")
-        if "jr_token" in jar and hmac.compare_digest(jar["jr_token"].value, TOKEN):
-            return True
-        u = urlparse(self.path)
-        if self.command == "GET" and hmac.compare_digest(parse_qs(u.query).get("token", [""])[0], TOKEN):
-            self.send_response(303)
-            self.send_header("Set-Cookie", f"jr_token={TOKEN}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000")
-            self.send_header("Location", u.path or "/")
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-            return False
-        self._send(401, "<!doctype html><meta charset=utf-8><body style='font:15px system-ui;background:#000;color:#ededed;padding:40px'>"
-                        "Locked. Open this page with <code>?token=YOUR_WEB_TOKEN</code> once.</body>")
-        return False
-
     def do_GET(self):
-        if not self._authed():
-            return
         parts = [p for p in unquote(urlparse(self.path).path).split("/") if p]
         if not parts:
             return self._send(200, webpages.render(webpages.HOME))
@@ -224,8 +199,6 @@ class H(BaseHTTPRequestHandler):
         return same and (self.headers.get("Content-Type") or "").startswith("application/json")
 
     def do_POST(self):  # local UI API only; runs go through the same GET/HEAD-only harness as the CLI
-        if not self._authed():
-            return
         if not self._trusted():
             return self._json(403, {"error": "forbidden"})
         parts = [p for p in unquote(urlparse(self.path).path).split("/") if p]
@@ -279,6 +252,5 @@ class H(BaseHTTPRequestHandler):
 
 
 def run(host="0.0.0.0", port=8000):
-    print("Access token required (WEB_TOKEN set)." if TOKEN else "No token: keep it on 127.0.0.1.")
     print(f"Web UI on port {port}. From your PC: ssh -L {port}:localhost:{port} <user>@<vm>, then open http://localhost:{port}/")
     ThreadingHTTPServer((host, port), H).serve_forever()
