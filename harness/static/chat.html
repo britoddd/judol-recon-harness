@@ -217,6 +217,8 @@ body:not(.nerd) .stats,body:not(.nerd) .totals,body:not(.nerd) .think .tm{displa
 .act-h .what{font:500 13px var(--mono);min-width:0;overflow-wrap:anywhere}
 .act .why{padding:0 12px 10px;color:var(--gray-900);font-size:13px}
 .act-f{display:flex;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid var(--alpha-400);background:var(--bg-200)}
+.act .act-log{margin:0;border:0;border-radius:0;max-height:180px;overflow:auto;padding:8px 12px;border-top:1px solid var(--alpha-400);background:var(--bg-100);
+ font:11.5px/1.5 var(--mono);color:var(--gray-900);white-space:pre-wrap;overflow-wrap:anywhere}
 .act-f .st{font-size:12px;color:var(--gray-700);margin-left:auto}.act-f .st.ok{color:var(--green-900)}.act-f .st.bad{color:var(--red-900)}
 .m.sys pre{margin:6px 0 0;font:12px/1.5 var(--mono);white-space:pre-wrap;color:var(--gray-900)}
 
@@ -526,13 +528,23 @@ function render(){box.replaceChildren();inChat.clear();$("#ctx").replaceChildren
  msgs.forEach((m,i)=>{if(m.ui==="ack")return;
   if(m.ui==="load"){markInChat(m.label);add("sys","Added <code>"+esc(m.label)+"</code> to the conversation.");return}
   if(m.ui==="note"){add("sys",esc(m.content));return}
-  if(m.ui==="run"){if(!m.label.startsWith("browser:"))runNote(m.label,m.ok);return}
+  if(m.ui==="run"){if(!m.label.startsWith("browser:"))runNote(m.label,m.ok,m.tail);return}
   if(m.role==="user")add("me",inline(m.content).replace(/\n/g,"<br>"));
   else{const b=add("ai","").querySelector(".body");renderAI(b,m.content,i);const st=statsLine(m.usage);if(st)b.appendChild(st)}});
  updateTotals();
  $("#chips").hidden=userTurns().length>0;renderFiles();log.scrollTop=log.scrollHeight;$("#jump").hidden=true}
-function runNote(label,ok){const d=add("sys","");d.querySelector(".body").textContent=(ok?"Run finished: ":"Run failed: ")+label;
- if(!ok)d.classList.add("err");return d}
+function runNote(label,ok,tail){const d=add("sys",""),b=d.querySelector(".body");b.textContent=(ok?"Run finished: ":"Run failed: ")+label;
+ if(!ok)d.classList.add("err");if(tail){const pre=document.createElement("pre");pre.textContent=tail;b.appendChild(pre)}return d}
+/* while a stage re-run or capture runs, its card shows the run log live (same run.log as the Run page) */
+function streamLog(c){if(!c||!["stage","capture"].includes(c.dataset.act)||c.dataset.logging)return;c.dataset.logging="1";
+ let pre=null,seen=false,n=0;
+ const tick=async()=>{let s;try{s=await (await fetch(API+"/status",{cache:"no-store"})).json()}catch(e){return setTimeout(tick,3000)}
+  const run=s.state==="running";
+  if(run||seen){if(!pre){pre=document.createElement("pre");pre.className="act-log";pre.setAttribute("aria-label","Run log");c.querySelector(".act-f").before(pre)}
+   const end=pre.scrollTop+pre.clientHeight>=pre.scrollHeight-8;pre.textContent=(s.log||"").split("\n").slice(-40).join("\n");if(end)pre.scrollTop=pre.scrollHeight}
+  if(seen&&!run){const st=c.querySelector(".st");if(st.textContent==="Running…"){const ok=s.state==="done";st.textContent=ok?"Ran":"Run failed";st.className="st "+(ok?"ok":"bad")}}
+  seen||=run;if(run||(!seen&&++n<20))setTimeout(tick,1500)};  // stops after the final log, or after 30 s if the run never showed up
+ tick()}
 
 /* proposed actions: ```action {json}``` blocks in an answer become cards with a Run button */
 function renderAI(el,text,idx){el.replaceChildren();
@@ -546,7 +558,7 @@ const BROWSE={open:a=>"Open https://"+SEED+(a.arg||"/"),click:a=>"Click element 
 const sheetLabel=a=>"Update team sheet: "+Object.keys(a.fields||{}).join(", ");
 const actLabel=a=>a.action==="read"?"read "+String(a.path):a.action==="sheet"?sheetLabel(a):a.action==="stage"?"stage "+String(a.stage):a.action==="capture"?"capture https://"+SEED+String(a.path):
  "browser: "+(BROWSE[a.op]||(()=>String(a.op)))(a);
-function actionCard(a,idx,k){const c=document.createElement("div");c.className="act"+(a.action==="sheet"?" sheet":"");if(a.action==="browse")c.dataset.auto="1";
+function actionCard(a,idx,k){const c=document.createElement("div");c.className="act"+(a.action==="sheet"?" sheet":"");c.dataset.act=a.action;if(a.action==="browse")c.dataset.auto="1";
  c.innerHTML='<div class="act-h"><span class="k">read-only</span><span class="what"></span></div><div class="why"></div>'+
   '<div class="act-f"><button class="btn primary sm run" type="button">Run</button><button class="btn sm skip" type="button">Skip</button><span class="st"></span></div>';
  if(a.action==="read")c.querySelector(".k").textContent="local file";
@@ -559,7 +571,7 @@ function actionCard(a,idx,k){const c=document.createElement("div");c.className="
  c.dataset.idx=idx;c.dataset.k=k;
  if(done){finish(done==="skip"?"Skipped":done==="auto"?(a.action==="sheet"?"Queued for approval":"Auto-ran"):a.action==="sheet"?"Approved":"Ran","");return c}
  c.querySelector(".skip").onclick=()=>decide(idx,k,"skip",finish);
- c.querySelector(".run").onclick=()=>decide(idx,k,"run",finish);return c}
+ c.querySelector(".run").onclick=()=>decide(idx,k,"run",finish).then(()=>{if(st.textContent==="Running…")streamLog(c)});return c}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 /* sheet cards list each cell as current -> proposed, read from the live sheet, so approval means approving exactly this */
 let SHEETROW=null;
@@ -635,9 +647,8 @@ async function follow(){if(following)return;following=busy=true;$("#send").disab
      if(m.role==="assistant"){if(!pend)newPend();pend.th.stop();cancelAnimationFrame(raf);renderAI(pend.body,m.content,ev.i);
       const st=statsLine(m.usage);if(st)pend.body.appendChild(st);pend=null;updateTotals();stick(true)}
      else if(m.ui==="note")add("sys",esc(m.content));
-     else if(m.ui==="run"&&!m.label.startsWith("browser:")){const n=runNote(m.label,m.ok);
-      if(m.tail){const pre=document.createElement("pre");pre.textContent=m.tail;n.querySelector(".body").appendChild(pre)}}}
-    else if(ev.t==="acting"){const s=card(ev.idx,ev.k);if(s){s.parentElement.querySelectorAll("button").forEach(b=>b.remove());s.textContent="Running…";s.className="st"}}
+     else if(m.ui==="run"&&!m.label.startsWith("browser:"))runNote(m.label,m.ok,m.tail)}
+    else if(ev.t==="acting"){const s=card(ev.idx,ev.k);if(s){s.parentElement.querySelectorAll("button").forEach(b=>b.remove());s.textContent="Running…";s.className="st";streamLog(s.closest(".act"))}}
     else if(ev.t==="live")showLive(ev.r);
     else if(ev.t==="files")loadFiles();
     else if(ev.t==="sheet")SHEETROW=null;
