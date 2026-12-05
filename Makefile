@@ -22,11 +22,13 @@ setup:        ; @sh tools/setup.sh
 doctor:       ; @mkdir -p $(OUT) && docker run --rm $(ENVARGS) -v $(OUT):/work/output $(IMAGE) doctor
 hunt:         ; mkdir -p $(OUT) && docker run --rm -v $(OUT):/work/output $(IMAGE) hunt --keyword $(KEYWORD) --days $(DAYS)
 # Quick score triage of many sites: make triage DOMAINS="a.com b.com"  or  make triage SITES=sites.txt
+# or every team-sheet row still to check, locked per row so teammates' scanners never repeat one: make triage SHEET=1
 DOMAINS ?=
 SITES   ?=
+SHEET   ?=
 triage:       ; mkdir -p $(OUT) && docker run --rm $(ENVARGS) -v $(OUT):/work/output \
                 $(if $(SITES),-v $(CURDIR)/$(SITES):/work/sites.txt:ro) $(IMAGE) triage \
-                --domains "$(DOMAINS)" $(if $(SITES),--list /work/sites.txt)
+                --domains "$(DOMAINS)" $(if $(SITES),--list /work/sites.txt) $(if $(SHEET),--sheet)
 build:        ; docker build -t $(IMAGE) .
 recon:        ; $(RUN) recon $(FLAGS)
 cluster:      ; $(RUN) cluster $(FLAGS)

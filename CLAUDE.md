@@ -292,6 +292,8 @@ Stop and ask the user before any of these:
   empty; rows a teammate claimed are skipped), then writes its evidence-backed fields directly with a
   "⚑ AUTO: perlu dicek ulang" note for a human to re-verify. A teammate's newer edit is never overwritten (conflict ->
   approval queue). A human replaces "(auto)" with their own name once they have re-checked the row.
+  Exception (user request): `triage --sheet` writes only its own "⚑ TRIAGE …" segment in Notes (lock, then the
+  estimate), compare-and-set on the old Notes value; other Notes text is kept and no other column is touched.
 
 ---
 
