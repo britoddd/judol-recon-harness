@@ -7,11 +7,17 @@ import re
 import threading
 import time
 
-from . import chat, live, model, vault
+from . import chat, live, model, sheet, vault
 from .net import utcnow
 
 ACTION_RE = re.compile(r"```action[^\n]*\n(.*?)```", re.S)
-AUTO_STEPS = 8  # auto-run browser steps per question
+AUTO_STEPS = 30  # auto mode: read-only actions per question before it pauses
+KINDS = ("stage", "capture", "browse", "sheet")
+AUTO_PROMPT = """AUTO MODE is on: the team left you working alone. Every read-only action you propose runs at once, without a click.
+Work through the seed until the evidence is complete: open the home page, find and open the deposit/payment page,
+look for bank, e-wallet, QRIS and VA details, check promo and contact pages, re-run a stage when its artifact is stale or failed.
+Take one action per answer and say in one line why. When you are done, propose one team sheet update (it is queued for a
+human to approve, never written by you), then write a short final summary with NO action block: that ends the run."""
 SID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 TURNS: dict[tuple, "Turn"] = {}
 _lock = threading.Lock()
@@ -43,7 +49,7 @@ def actions(text: str) -> list:
             a = json.loads(m.group(1))
         except ValueError:
             a = None
-        out.append(a if isinstance(a, dict) and a.get("action") in ("stage", "capture", "browse") else None)
+        out.append(a if isinstance(a, dict) and a.get("action") in KINDS else None)
     return out
 
 
@@ -52,6 +58,8 @@ def label(a: dict, seed: str) -> str:
         return f"stage {a.get('stage')}"
     if a["action"] == "capture":
         return f"capture https://{seed}{a.get('path')}"
+    if a["action"] == "sheet":
+        return "team sheet: " + ", ".join(f"{k}={v}" for k, v in (a.get("fields") or {}).items())
     return f"browser: {a.get('op')}" + (f" {a.get('arg')}" if a.get("arg") not in (None, "") else "")
 
 
@@ -66,6 +74,7 @@ class Turn:
         self.events: list[dict] = []
         self.cv = threading.Condition()
         self.running = True
+        self.stopped = False
 
     # ---- events for watchers ----
     def emit(self, **ev):
@@ -104,11 +113,12 @@ class Turn:
     # ---- work ----
     def generate(self) -> tuple[int, str]:
         msgs = load(self.seed, self.sid)["messages"]
-        hist = [{"role": m["role"], "content": m["content"]} for m in msgs
-                if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)]
+        hist = [{"role": m["role"], "content": m["content"]} for m in msgs  # UI notes are for people, not the model
+                if m.get("role") in ("user", "assistant") and m.get("ui") != "note" and isinstance(m.get("content"), str)]
         self.emit(t="gen")
         parts, usage = [], {}
-        for kind, val in model.stream(chat.context(self.seed, actions=True) + hist[-40:],
+        ctx = chat.context(self.seed, actions=True) + ([{"role": "system", "content": AUTO_PROMPT}] if self.auto else [])
+        for kind, val in model.stream(ctx + hist[-40:],
                                       on_wait=lambda w: self.emit(t="wait", seconds=round(w, 1), rpm=model.RPM)):
             if kind == "delta":
                 parts.append(val)
@@ -120,15 +130,20 @@ class Turn:
         return self.add({"role": "assistant", "content": answer, "usage": usage}), answer
 
     def converse(self):
-        """Answer; with auto-run on, keep taking browser steps (never stage runs or captures) up to the budget."""
+        """Answer; in auto mode keep running the proposed read-only actions until the model stops proposing them,
+        the budget runs out, or a human presses Stop. Sheet edits are only queued, never written, in auto mode."""
         while True:
+            if self.stopped:
+                self.add({"role": "user", "ui": "note", "content": "Stopped. Ask again or click Run on a card to continue."})
+                return
             idx, answer = self.generate()
             acts = actions(answer)
-            k = next((k for k, a in enumerate(acts) if a and a["action"] == "browse"), None)
-            if k is None or not self.auto:
+            k = next((k for k, a in enumerate(acts) if a), None)
+            if k is None or not self.auto or self.stopped:
                 return
             if self.budget <= 0:
-                self.emit(t="note", text=f"Auto-run paused after {AUTO_STEPS} browser steps. Click Run to continue.")
+                self.add({"role": "user", "ui": "note",
+                          "content": f"Auto mode paused after {AUTO_STEPS} actions. Send a message or click Run to continue."})
                 return
             self.budget -= 1
             self.act(idx, k, acts[k], "auto")
@@ -138,6 +153,8 @@ class Turn:
         self.mark(idx, k, how)
         self.emit(t="acting", idx=idx, k=k)
         lab = label(a, self.seed)
+        if a["action"] == "sheet":
+            return self.sheet_act(a, lab, how)
         if a["action"] == "browse":
             r = live.step(self.seed, str(a.get("op", "")), a.get("arg"))
             ok = not r.get("error")
@@ -168,6 +185,38 @@ class Turn:
         self.add({"role": "user", "ui": "run", "label": lab, "ok": ok, "tail": tail if not ok else "",
                   "content": f"[harness] Run {st['state']}: {lab}\nLog tail:\n{tail}\n\nUpdated {f} (untrusted data):\n\n{art}"
                              "\n\nContinue answering my last question using this new evidence."})
+
+
+def _sheet_act(self, a, lab, how):
+    """Run click = the human approved this exact change: write it. Auto mode: queue it for approval instead."""
+    why = str(a.get("why") or "")
+    try:
+        if how == "auto":
+            item = sheet.propose(self.seed, a.get("fields") or {}, "DeepSeek agent", why)
+            res = "queued for human approval (Seeds page / Run page)" if item else "nothing to change: the sheet already says this"
+        else:
+            ch, exists = sheet.changes(self.seed, a.get("fields") or {})
+            res = ("written: " + "; ".join(f"{c['col']}: {c['old'] or '(empty)'} -> {c['new']}" for c in ch)) if ch else "nothing to change"
+            if ch:
+                sheet.write(self.seed, ch, not exists)
+        ok = True
+    except Exception as e:
+        res, ok = f"failed: {str(e)[:300]}", False
+    self.emit(t="sheet")
+    self.add({"role": "user", "ui": "run", "label": lab, "ok": ok, "tail": "" if ok else res,
+              "content": f"[harness] Team sheet {res}" + chr(10) * 2 + "Continue."})
+
+
+Turn.sheet_act = _sheet_act
+
+
+def stop(seed, sid) -> str | None:
+    t = TURNS.get((seed, sid))
+    if not (t and t.running):
+        return "nothing is running"
+    t.stopped = True
+    t.emit(t="note", text="Stopping after the current step…")
+    return None
 
 
 def start(seed, sid, auto, job) -> str | None:

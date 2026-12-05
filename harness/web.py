@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import chat, dossier, inputs, live, model, turns, vault, webpages
+from . import chat, dossier, inputs, live, model, sheet, turns, vault, webpages
 from . import claims as C
 from .net import utcnow
 from .parsers import normalize_domain, redact
@@ -203,6 +203,33 @@ def status(seed: str) -> dict:
     return {**state(seed), "log": "\n".join(log.splitlines()[-400:]), "candidates": cands, "outputs": outs}
 
 
+def sheet_state(seed=None) -> dict:
+    """Team sheet rows (all, or this seed's) plus the approval queue. A sheet error is reported, not raised."""
+    out = {"enabled": sheet.enabled(), "me": sheet.ME, "status": sheet.STATUS, "pending": sheet.pending(seed)}
+    if out["enabled"]:
+        try:
+            out["rows"] = sheet.rows() if seed is None else [r for r in [sheet.row(seed, fresh=True)] if r]
+        except Exception as e:
+            out["error"] = str(e)[:300]
+    return out
+
+
+def sheet_op(seed, body) -> tuple[int, dict]:
+    op = body.get("op")
+    try:
+        if op in ("approve", "reject") and seed is None:
+            return 200, sheet.decide(str(body.get("id", "")), op == "approve")
+        if op == "suggest" and seed:
+            item = sheet.propose(seed, sheet.suggest(seed), "harness (evidence)", "derived from this seed's artifacts")
+            return 200, {"item": item, "note": None if item else "the sheet already matches the evidence"}
+        if op == "claim" and seed:  # a human click: written at once (still conflict-checked)
+            ch, exists = sheet.changes(seed, {"Checked by": sheet.ME})
+            return 200, sheet.write(seed, ch, not exists) if ch else {"ok": True}
+    except (ValueError, RuntimeError) as e:
+        return 409, {"error": str(e)[:400]}
+    return 400, {"error": "bad sheet request"}
+
+
 class H(BaseHTTPRequestHandler):
     def _send(self, code, body, ctype="text/html; charset=utf-8"):
         b = body if isinstance(body, bytes) else body.encode("utf-8")
@@ -235,6 +262,8 @@ class H(BaseHTTPRequestHandler):
         if parts[0] == "api":
             if parts[1:] == ["team"]:
                 return self._json(200, inputs.team())
+            if parts[1:] == ["sheet"]:
+                return self._json(200, sheet_state())
             if parts[1:] == ["seeds"]:
                 return self._json(200, {"seeds": [{"seed": x, **state(x), "dashboard": (vault.OUT / x / "dashboard.html").exists()}
                                                   for x in seeds()]})
@@ -259,6 +288,8 @@ class H(BaseHTTPRequestHandler):
                     return self._json(200, inputs.seed_input(s))
                 if parts[2] == "status":
                     return self._json(200, status(s))
+                if parts[2] == "sheet":
+                    return self._json(200, sheet_state(s))
             return self._json(404, {"error": "not found"})
         if parts[0] == "static" and len(parts) >= 2:
             f = (STATIC / "/".join(parts[1:])).resolve()
@@ -286,6 +317,8 @@ class H(BaseHTTPRequestHandler):
         if parts == ["api", "team"]:
             t, err = inputs.save_team(body)
             return self._json(400, {"error": "; ".join(err)}) if err else self._json(200, t)
+        if parts == ["api", "sheet"]:
+            return self._json(*sheet_op(None, body))
         if parts == ["api", "new"]:
             try:
                 seed = normalize_domain(str(body.get("seed_domain", "")))
@@ -299,6 +332,8 @@ class H(BaseHTTPRequestHandler):
         if parts[2] == "input":
             clean, err = inputs.save_seed({**body, "seed_domain": s})
             return self._json(400, {"error": "; ".join(err)}) if err else self._json(200, {"ok": True})
+        if parts[2] == "sheet":
+            return self._json(*sheet_op(s, body))
         if parts[2] == "run":
             err = start_run(s, body)
             return self._json(409, {"error": err}) if err else self._json(200, {"ok": True})
@@ -308,11 +343,13 @@ class H(BaseHTTPRequestHandler):
             sid, auto = str(body.get("sid", "")), bool(body.get("auto"))
             if not turns.SID.match(sid):
                 return self._json(400, {"error": "bad session id"})
-            if not model.available():
-                return self._json(503, {"error": "NETRA_API_KEY is not set"})
             op = body.get("op")
+            if op != "stop" and not model.available():
+                return self._json(503, {"error": "NETRA_API_KEY is not set"})
             if op == "ask" and isinstance(body.get("text"), str) and body["text"].strip():
                 err = turns.ask(s, sid, body["text"].strip()[:20000], auto)
+            elif op == "stop":
+                err = turns.stop(s, sid)
             elif op in ("run", "skip") and isinstance(body.get("idx"), int) and isinstance(body.get("k"), int):
                 err = turns.decide(s, sid, body["idx"], body["k"], op, auto)
             else:

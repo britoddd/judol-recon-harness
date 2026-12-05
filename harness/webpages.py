@@ -11,6 +11,18 @@ CSS = theme.CSS + r"""
 .cands{list-style:none;padding:0;margin:10px 0 0;border:1px solid var(--alpha-400);border-radius:var(--r-md)}
 .cands:empty{display:none}.cands li{padding:8px 12px;font:13px var(--mono);border-bottom:1px solid var(--alpha-400)}
 .cands li:last-child{border-bottom:0}.cands li span{color:var(--gray-700);font:12px var(--sans);margin-left:6px}
+.diff{list-style:none;margin:0;padding:0;border:1px solid var(--alpha-400);border-radius:var(--r-md);overflow:hidden}
+.diff>li{padding:12px 14px;border-bottom:1px solid var(--alpha-400)}.diff>li:last-child{border-bottom:0}
+.diff .dh{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-bottom:8px}.diff .dh b{font:500 14px var(--mono)}
+.diff .who{color:var(--gray-700);font-size:12.5px}.diff table{font-size:13px;margin-bottom:10px}
+.diff td{padding:4px 8px;border:0}.diff td:first-child{color:var(--gray-900);white-space:nowrap;width:1%}
+.old{color:var(--red);text-decoration:line-through;text-decoration-color:rgba(255,97,102,.5);word-break:break-word}
+.new{color:var(--green);word-break:break-word}.sheet-tools{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 12px}
+.sheet-tools input{flex:1;min-width:180px;height:36px}.sheet-tools select{width:auto;height:36px}
+.scroll{max-height:460px;overflow:auto;border:1px solid var(--alpha-400);border-radius:var(--r-md)}
+.scroll th{position:sticky;top:0;z-index:1}.counts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;font-size:13px;margin:12px 0}.kv dt{color:var(--gray-900)}
+.kv dd{margin:0;word-break:break-word}
 .loghead{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}.loghead h2{margin:0}
 """
 
@@ -19,6 +31,20 @@ const $=s=>document.querySelector(s);
 async function api(path,body){const o=body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)};
  const r=await fetch("/api"+path,o);let j={};try{j=await r.json()}catch(e){}if(!r.ok)throw new Error(j.error||("HTTP "+r.status));return j}
 function say(el,text,ok){el.textContent=text;el.className="msg "+(ok?"ok":"err")}
+function el(tag,cls,text){const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x}
+/* approval queue: every change shows old -> new before anything is written to the team sheet */
+function renderPending(box,items,after){box.replaceChildren();if(!items.length){box.appendChild(el("p","empty","Nothing waiting for approval."));return}
+ const ul=el("ul","diff");items.forEach(it=>{const li=el("li"),h=el("div","dh");h.append(el("b","",it.domain),
+  el("span","pill "+(it.new_row?"warn":"idle"),it.new_row?"new row":"update"),el("span","who",it.by+" · "+it.at.slice(0,16).replace("T"," ")));
+  li.appendChild(h);if(it.why)li.appendChild(el("p","help",it.why));const t=el("table");
+  it.changes.forEach(c=>{const tr=el("tr");const o=el("td","",c.col),v=el("td");if(c.old){v.append(el("span","old",c.old),document.createTextNode(" → "))}
+   v.appendChild(el("span","new",c.new||"(empty)"));tr.append(o,v);t.appendChild(tr)});li.appendChild(t);
+  const b=el("div","btns"),ok=el("button","primary","Approve & write"),no=el("button","","Reject"),m=el("span","msg");
+  const go=async ap=>{ok.disabled=no.disabled=true;try{await api("/sheet",{op:ap?"approve":"reject",id:it.id});after()}
+   catch(x){say(m,x.message);ok.disabled=no.disabled=false}};ok.onclick=()=>go(1);no.onclick=()=>go(0);
+  b.append(ok,no,m);li.appendChild(b);ul.appendChild(li)});box.appendChild(ul)}
+function sheetOff(box,j){if(j.enabled&&!j.error)return false;box.replaceChildren(el("p","empty",j.error?"Sheet error: "+j.error:
+ "Not connected. Add SHEET_URL and SHEET_TOKEN to secrets.env (see tools/sheet_webapp.gs), then restart make serve."));return true}
 function pill(st){const s=document.createElement("span");s.className="pill "+({running:"run",done:"done",failed:"fail"}[st]||"idle");
  s.textContent=st;return s}
 """
@@ -37,13 +63,36 @@ HOME = r"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="view
 <div class=foot><div class=msg id=t_msg></div><button>Save team</button></div></form></div>
 <section class="card flush"><h2>All seeds</h2><p class=help id=empty hidden style="padding-bottom:20px">No seeds yet. Create one above.</p>
 <div style="margin-top:14px;border-top:1px solid var(--alpha-400)"><table><thead><tr><th>Seed</th><th>Last run</th><th></th></tr></thead>
-<tbody id=rows></tbody></table></div></section></main>
+<tbody id=rows></tbody></table></div></section>
+<section class=card style="margin-top:16px"><h2>Waiting for approval</h2><p class=help>Changes the agent or the harness wants to make
+in the team sheet. Nothing is written until you approve it.</p><div id=pend></div></section>
+<section class=card style="margin-top:16px"><h2>Team sheet</h2><p class=help id=sh_help>Who checks what. Read live from the Google Sheet.</p>
+<div class=counts id=counts></div><div class=sheet-tools><input id=sh_q type=text placeholder="Filter domains" aria-label="Filter domains">
+<select id=sh_f aria-label="Show"><option value=open>To check, nobody on it</option><option value=todo>To check</option><option value=mine>Checked by me</option>
+<option value=all>All rows</option></select></div>
+<div class=scroll><table><thead><tr><th>Domain</th><th>Status</th><th>Checked by</th><th>Notes</th><th></th></tr></thead><tbody id=sh_rows></tbody></table></div></section></main>
 <script>__JS__
 api("/team").then(t=>{$("#t_team").value=t.team||"";$("#t_contact").value=t.contact||""});
 $("#team").onsubmit=async e=>{e.preventDefault();try{await api("/team",{team:$("#t_team").value,contact:$("#t_contact").value});say($("#t_msg"),"Saved.",1)}
  catch(x){say($("#t_msg"),x.message)}};
 $("#new").onsubmit=async e=>{e.preventDefault();try{const j=await api("/new",{seed_domain:$("#n_seed").value});location.href="/seed/"+j.seed}
  catch(x){say($("#n_msg"),x.message)}};
+let SHEET={rows:[]};
+function drawSheet(){const b=$("#sh_rows"),q=$("#sh_q").value.trim().toLowerCase(),f=$("#sh_f").value;b.replaceChildren();
+ const ok=r=>(!q||r.Domain.toLowerCase().includes(q))&&(f=="all"||(f=="todo"&&r.Status=="To check")||(f=="open"&&r.Status=="To check"&&!r["Checked by"])||
+  (f=="mine"&&r["Checked by"]==SHEET.me));
+ const rs=(SHEET.rows||[]).filter(ok);if(!rs.length){const tr=el("tr"),td=el("td","empty","No rows match.");td.colSpan=5;tr.appendChild(td);b.appendChild(tr)}
+ rs.slice(0,400).forEach(r=>{const tr=el("tr");tr.append(el("td","mono",r.Domain));const st=el("td");
+  st.appendChild(el("span","pill "+({"Confirmed judol":"ok","Reported":"run","Taken down":"done","Not judol":"idle"}[r.Status]||"idle"),r.Status||"–"));
+  tr.append(st,el("td","",r["Checked by"]||""),el("td","dim",(r.Notes||"").slice(0,90)));const a=el("td"),w=el("div","acts"),go=el("a","","Open run");
+  go.href="#";go.onclick=async e=>{e.preventDefault();try{const j=await api("/new",{seed_domain:r.Domain});location.href="/seed/"+j.seed}catch(x){alert(x.message)}};
+  w.appendChild(go);a.appendChild(w);tr.appendChild(a);b.appendChild(tr)})}
+async function loadSheet(){const j=await api("/sheet");SHEET=j;renderPending($("#pend"),j.pending,loadSheet);
+ if(sheetOff($("#counts"),j)){$("#sh_rows").replaceChildren();return}const c=$("#counts");c.replaceChildren();
+ j.status.forEach(s=>{const n=j.rows.filter(r=>r.Status==s).length;if(n)c.appendChild(el("span","pill idle",s+" · "+n))});
+ c.appendChild(el("span","pill warn","unclaimed to check · "+j.rows.filter(r=>r.Status=="To check"&&!r["Checked by"]).length));
+ $("#sh_help").textContent="Who checks what. Read live from the Google Sheet. You are "+j.me+" (TEAM_MEMBER).";drawSheet()}
+$("#sh_q").oninput=drawSheet;$("#sh_f").onchange=drawSheet;loadSheet();setInterval(loadSheet,30000);
 api("/seeds").then(j=>{const tb=$("#rows");$("#empty").hidden=j.seeds.length>0;
  j.seeds.forEach(s=>{const tr=document.createElement("tr");tr.className="seedrow";const a=document.createElement("td");a.className="mono";a.textContent=s.seed;
   const b=document.createElement("td");b.appendChild(pill(s.state));if(s.cmd){const c=document.createElement("span");c.className="cmd";c.textContent=s.cmd;b.appendChild(c)}
@@ -87,6 +136,10 @@ SEED = r"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="view
 <hr><h2>Cluster candidates</h2><p class=help id=c_help>None waiting.</p><ul class=cands id=cands></ul>
 <div class="btns mt"><button type=button id=approve data-cmd=cluster disabled>Approve &amp; validate these</button></div>
 <hr><h2>Outputs</h2><div class="links mt" id=outs style="margin-top:12px"></div></section>
+<section class=card><h2>Team sheet</h2><p class=help>This domain's row in the team tracker.</p>
+<dl class=kv id=sh_row></dl><div class="btns"><button type=button id=sh_suggest>Suggest update from evidence</button>
+<button type=button id=sh_claim>Claim (Checked by me)</button></div><div class=msg id=sh_msg style="margin-top:8px"></div>
+<div id=sh_pend style="margin-top:12px"></div></section>
 <section class=card><div class=loghead><h2>Live log</h2><span id=state></span></div><pre id=log aria-live=polite>No run yet.</pre></section></div></div></main>
 <script>__JS__
 const SEED="__SEED__",F=["category_claim","found_at","submission_id","deposit_path","ad_urls","candidates","payment_gateway",
@@ -107,6 +160,15 @@ let timer;async function poll(){clearTimeout(timer);let s;try{s=await api("/"+SE
  const o=$("#outs");o.replaceChildren();if(!s.outputs.length)o.innerHTML='<p class=empty>Nothing built yet.</p>';s.outputs.forEach(p=>{const a=document.createElement("a");a.href="/"+SEED+"/"+p;a.textContent=p;o.appendChild(a)});
  timer=setTimeout(poll,s.state=="running"?1500:8000)}
 poll();
+async function loadSheet(){const j=await api("/"+SEED+"/sheet"),kv=$("#sh_row");renderPending($("#sh_pend"),j.pending,loadSheet);
+ $("#sh_suggest").disabled=$("#sh_claim").disabled=!j.enabled||!!j.error;if(sheetOff(kv,j))return;kv.replaceChildren();const r=j.rows[0];
+ if(!r){kv.appendChild(el("p","empty","Not in the sheet yet. An approved change adds it as a new row."));return}
+ ["Status","Checked by","Banks / e-wallets","Same operator as","Notes"].forEach(k=>{kv.append(el("dt","",k),el("dd","",r[k]||"–"))});
+ $("#sh_claim").hidden=r["Checked by"]==j.me}
+$("#sh_suggest").onclick=async()=>{try{const j=await api("/"+SEED+"/sheet",{op:"suggest"});say($("#sh_msg"),j.note||"Proposed. Review it below.",1);loadSheet()}
+ catch(x){say($("#sh_msg"),x.message)}};
+$("#sh_claim").onclick=async()=>{try{await api("/"+SEED+"/sheet",{op:"claim"});say($("#sh_msg"),"Claimed.",1);loadSheet()}catch(x){say($("#sh_msg"),x.message)}};
+loadSheet();
 </script></body></html>"""
 
 

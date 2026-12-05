@@ -285,6 +285,8 @@ Stop and ask the user before any of these:
 - Install a new system package.
 - Fetch a target that is not the seed and is not a validated cluster candidate.
 - Any action in the Hard limits list (do not ask; refuse and explain).
+- Write to the team progress sheet (`harness/sheet.py`). The agent and the harness only propose; a human approves
+  each old -> new change. Auto mode queues sheet edits, it never writes them. The sheet is not a target.
 
 ---
 
