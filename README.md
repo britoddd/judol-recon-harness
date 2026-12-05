@@ -88,6 +88,7 @@ nano secrets.env        # or: code secrets.env
 | `NETRA_API_KEY` | **yes** | The team's Netra key. |
 | `URLSCAN_API_KEY` | no | urlscan.io key; without it urlscan lookups are skipped. |
 | `NETRA_RPM` | no | DeepSeek calls per minute for the whole machine. Default `10` (Netra allows 30). |
+| `NETRA_BASE_URL` | no | Netra API address. Empty = `https://api.netra.sh/v1`. Set it if your key belongs to another endpoint. |
 | `HARNESS_UA` | no | Empty = the harness identifies itself. `browser` = a normal Chrome User-Agent, only for sites that block research clients (see [Troubleshooting](#7-troubleshooting)). |
 | `SHEET_URL` | no | The team sheet web app URL (ends in `/exec`). From the team lead. |
 | `SHEET_TOKEN` | no | The team sheet secret. From the team lead. |
@@ -154,7 +155,7 @@ Good to know:
 
 | Page | What you do there |
 |---|---|
-| **Seeds** (home) | Start a **New run** for a domain, see all seeds, the team sheet, and changes waiting for approval. |
+| **Seeds** (home) | Start a **New run** for a domain, see all seeds, the team sheet, and changes waiting for approval. **Auto-run all sheet domains** (switch) runs the full read-only pipeline on every team-sheet domain, one at a time, until all are done; it survives a restart and retries a domain up to 3 times (also when DeepSeek gave no answer). The **Last run** column marks each run `manual`, `chat` or `auto-run`. |
 | **Run** | Per-domain input (category, found-at, ad URLs, ticket numbers…), **Run full pipeline**, re-run recon, rebuild claims + dossier, approve **cluster candidates**, live log, this domain's team-sheet row. |
 | **Dashboard** | Overview of one run: score estimate, claims, stage status, payments, trackers, exposed paths, screenshots, request log. |
 | **DeepSeek** (chat) | Ask about the evidence. DeepSeek can propose actions as cards: re-run a stage, screenshot a path, drive a **live read-only browser** on the seed, read an evidence file, update the team sheet. Nothing runs until you click **Run**, unless **Auto mode** is on. Left: outputs (Build PDF + JSON, manual edits), chats, evidence files. Right: preview. **Stats** in the top bar shows token speed and counts. |

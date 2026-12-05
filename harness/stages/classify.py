@@ -30,7 +30,9 @@ def run(ctx):
     home, dep = redact(visible_text(home_raw))[:6000], redact(visible_text(dep_raw))[:4000]
     if not home:
         return {"skipped": "no home page text"}
-    j = model.ask_json(SYSTEM, PROMPT.format(home=home, deposit=dep)) or {}
+    j = model.ask_json(SYSTEM, PROMPT.format(home=home, deposit=dep))
+    if not j:  # an error, not a silent empty result: claims must not say AI was used, and auto-run retries it
+        return {"error": "DeepSeek gave no usable answer after retries; re-run the classify stage"}
     low = (home + " " + dep).lower()
     kw_ok = [k for k in j.get("keywords", []) if isinstance(k, str) and k.lower() in low]
     pay_ok = [p for p in j.get("payment", []) if isinstance(p, dict) and p.get("number") and number_in(str(p["number"]), dep_raw)]
