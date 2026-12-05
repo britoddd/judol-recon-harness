@@ -15,12 +15,18 @@ INFLAG = $(if $(wildcard $(INPUT)),--input /work/input.json)
 # Keys are passed at run time (shell env or secrets.env), never baked into the image.
 RUN    = docker run --rm $(ENVARGS) -v $(OUT):/work/output $(INARGS) $(IMAGE) $(INFLAG)
 
-.PHONY: setup doctor hunt ask build recon cluster claims dossier report-draft dashboard all test serve
+.PHONY: setup doctor hunt triage ask build recon cluster claims dossier report-draft dashboard all test serve
 KEYWORD ?= gacor
 DAYS    ?= 3
 setup:        ; @sh tools/setup.sh
 doctor:       ; @mkdir -p $(OUT) && docker run --rm $(ENVARGS) -v $(OUT):/work/output $(IMAGE) doctor
 hunt:         ; mkdir -p $(OUT) && docker run --rm -v $(OUT):/work/output $(IMAGE) hunt --keyword $(KEYWORD) --days $(DAYS)
+# Quick score triage of many sites: make triage DOMAINS="a.com b.com"  or  make triage SITES=sites.txt
+DOMAINS ?=
+SITES   ?=
+triage:       ; mkdir -p $(OUT) && docker run --rm $(ENVARGS) -v $(OUT):/work/output \
+                $(if $(SITES),-v $(CURDIR)/$(SITES):/work/sites.txt:ro) $(IMAGE) triage \
+                --domains "$(DOMAINS)" $(if $(SITES),--list /work/sites.txt)
 build:        ; docker build -t $(IMAGE) .
 recon:        ; $(RUN) recon $(FLAGS)
 cluster:      ; $(RUN) cluster $(FLAGS)

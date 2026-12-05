@@ -22,7 +22,7 @@ def page_facts(html: str) -> dict:
 def crawl(ctx, home_html: str) -> list[dict]:
     queue = [{**a, "level": 1} for a in gambling_links(home_html, ctx.base + "/", ctx.domain)]
     seen, pages = set(), []
-    while queue and len(pages) < MAX_PAGES:
+    while queue and len(pages) < ctx.extra.get("max_pages", MAX_PAGES):
         a = queue.pop(0)
         if a["url"] in seen:
             continue
