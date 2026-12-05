@@ -298,6 +298,13 @@ def session_op(seed: str, body: dict) -> tuple[int, dict]:
     return 200, {"ok": True}
 
 
+def harness_v(seed: str) -> int | None:
+    """Harness version that analysed this seed's content: the stamp, or 2 for content.json written by the
+    follow-the-gambling-links stage before the stamp existed (it alone has rule_category). None = not analysed."""
+    c = vault.load(seed, "content", {}) or {}
+    return (c.get("harness_version") or (2 if "rule_category" in c else 1)) if c else None
+
+
 def status(seed: str) -> dict:
     base = vault.OUT / seed
     log = (base / "run.log").read_text(encoding="utf-8", errors="replace") if (base / "run.log").exists() else ""
@@ -306,7 +313,7 @@ def status(seed: str) -> dict:
     outs = [f for f in ("dashboard.html", "claims.json", "dossier.pdf", "requests.log") if (base / f).exists()]
     outs += [f"reports/{p.name}" for p in sorted((base / "reports").glob("*.txt"))] if (base / "reports").is_dir() else []
     return {**state(seed), "log": "\n".join(log.splitlines()[-400:]), "candidates": cands, "outputs": outs, **seed_score(seed),
-            "submitted": submitted(seed)}
+            "submitted": submitted(seed), "v": harness_v(seed)}
 
 
 def sheet_state(seed=None) -> dict:
@@ -376,7 +383,8 @@ class H(BaseHTTPRequestHandler):
                 return self._json(200, {**REBUILD, "built": len(rebuild_targets())})
             if parts[1:] == ["seeds"]:
                 return self._json(200, {"seeds": [{"seed": x, **state(x), "dashboard": (vault.OUT / x / "dashboard.html").exists(),
-                                                   **seed_score(x), "submitted": submitted(x)} for x in seeds()]})
+                                                   **seed_score(x), "submitted": submitted(x), "v": harness_v(x)}
+                                                  for x in seeds()]})
             if len(parts) == 3 and (s := self._seed(parts[1])):
                 if parts[2] == "sessions":
                     return self._json(200, {"sessions": sessions(s)})

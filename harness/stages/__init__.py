@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from .. import vault
 from ..net import Net, utcnow
 
+HARNESS_VERSION = 2  # 2 = follow-the-gambling-links content stage; stamped on every artifact, shown as a badge in the UI
 RECON = ["liveness", "dns_", "archive", "whois_", "tls", "favicon", "fingerprint", "content", "altlinks",
          "payment", "trackers", "paths", "nuclei", "redirects", "screenshots", "classify"]
 
@@ -43,6 +44,6 @@ def run_stage(ctx: Ctx, name: str):
         data = {"error": f"{type(e).__name__}: {e}"}
     if ctx.dry_run:
         return data
-    data = {"stage": stage, "domain": ctx.domain, "captured_at": utcnow(), **(data or {})}
+    data = {"stage": stage, "domain": ctx.domain, "captured_at": utcnow(), "harness_version": HARNESS_VERSION, **(data or {})}
     vault.save(ctx.domain, stage, data)
     return data
