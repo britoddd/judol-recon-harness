@@ -7,106 +7,37 @@ import subprocess
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from . import chat, inputs, model, vault, webpages
-from .parsers import normalize_domain
+from .parsers import normalize_domain, redact
 
-PAGE = r"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Ask DeepSeek · __SEED__</title><style>
-:root{--bg:#0f172a;--card:#172033;--muted:#10192e;--fg:#e2e8f0;--fg2:#94a3b8;--line:rgba(255,255,255,.08);--accent:#059669;
---info:#60a5fa;--err:#f87171;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:ui-monospace,"Fira Code",Consolas,monospace}
-*{box-sizing:border-box}html,body{height:100%}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 var(--sans);display:flex;flex-direction:column}
-a{color:var(--info);text-decoration:none}a:hover{text-decoration:underline}
-header{display:flex;gap:16px;align-items:center;justify-content:space-between;padding:12px 20px;border-bottom:1px solid var(--line)}
-header h1{margin:0;font:600 18px var(--mono)}header .k{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--fg2)}
-.app{flex:1;display:grid;grid-template-columns:280px 1fr;min-height:0}
-@media(max-width:860px){.app{grid-template-columns:1fr}aside{display:none}}
-aside{border-right:1px solid var(--line);overflow:auto;padding:16px}
-aside h2{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--fg2);margin:0 0 8px}
-aside button.f{display:block;width:100%;text-align:left;background:none;border:0;color:var(--fg);font:12.5px var(--mono);
-padding:6px 8px;border-radius:6px;cursor:pointer;word-break:break-all}aside button.f:hover{background:var(--card)}
-aside button.f.on{background:rgba(5,150,105,.18);color:#6ee7b7}aside p{font-size:12.5px;color:var(--fg2)}
-main{display:flex;flex-direction:column;min-height:0}
-#log{flex:1;overflow:auto;padding:24px 20px}.msgs{max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
-.m{display:flex;gap:12px}.m .who{flex:none;width:30px;height:30px;border-radius:8px;display:grid;place-items:center;
-font:600 12px var(--mono);background:var(--card);color:var(--fg2)}.m.ai .who{background:rgba(5,150,105,.2);color:#6ee7b7}
-.m .body{min-width:0;flex:1}.m.me .body{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
-.m.sys .body{color:var(--fg2);font-size:13px}.m.err .body{color:var(--err)}
-.body p{margin:0 0 10px}.body p:last-child{margin-bottom:0}.body h1,.body h2,.body h3{font-size:16px;margin:16px 0 8px}
-.body ul,.body ol{margin:0 0 10px;padding-left:22px}.body li{margin:2px 0}
-.body code{font:13px var(--mono);background:var(--muted);padding:1px 5px;border-radius:4px}
-.body pre{background:var(--muted);border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto}.body pre code{background:none;padding:0}
-.body table{border-collapse:collapse;margin:8px 0 12px;font-size:14px;display:block;overflow:auto}
-.body th,.body td{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}.body th{background:var(--card)}
-.body blockquote{margin:0 0 10px;padding-left:12px;border-left:3px solid var(--line);color:var(--fg2)}
-.chips{display:flex;flex-wrap:wrap;gap:8px;max-width:860px;margin:0 auto 10px}
-.chips button{background:var(--card);border:1px solid var(--line);color:var(--fg);border-radius:999px;padding:6px 12px;font:13px var(--sans);cursor:pointer}
-.chips button:hover{border-color:var(--accent)}
-form{border-top:1px solid var(--line);padding:14px 20px}.row{max-width:860px;margin:0 auto;display:flex;gap:10px;align-items:flex-end}
-textarea{flex:1;resize:none;min-height:46px;max-height:200px;background:var(--card);color:var(--fg);border:1px solid var(--line);
-border-radius:10px;padding:12px 14px;font:15px/1.4 var(--sans)}textarea:focus{outline:2px solid var(--accent);outline-offset:0}
-button.send{background:var(--accent);color:#fff;border:0;border-radius:10px;padding:0 18px;height:46px;font:600 14px var(--sans);cursor:pointer}
-button.send:disabled{opacity:.5;cursor:wait}.hint{max-width:860px;margin:6px auto 0;font-size:12px;color:var(--fg2)}
-.dots span{display:inline-block;width:6px;height:6px;margin-right:4px;border-radius:50%;background:var(--fg2);animation:b 1s infinite}
-.dots span:nth-child(2){animation-delay:.15s}.dots span:nth-child(3){animation-delay:.3s}
-@keyframes b{0%,80%,100%{opacity:.25}40%{opacity:1}}@media(prefers-reduced-motion:reduce){.dots span{animation:none}}
-:focus-visible{outline:2px solid #fff;outline-offset:2px}
-</style><body>
-<header><div><div class=k>Ask DeepSeek · read-only evidence</div><h1>__SEED__</h1></div>
-<nav><a href="/seed/__SEED__">Edit & run</a> · <a href="/__SEED__/dashboard.html">Dashboard</a> · <a href="/">All seeds</a></nav></header>
-<div class=app><aside><h2>Evidence files</h2><p>Click a file to add it to the conversation.</p><div id=files></div></aside>
-<main><div id=log><div class=msgs id=msgs></div></div>
-<div class=chips id=chips></div>
-<form id=f><div class=row><label for=q style="position:absolute;left:-9999px">Message</label>
-<textarea id=q rows=1 placeholder="Ask about this seed's evidence…"></textarea><button class=send id=send>Send</button></div>
-<div class=hint>Enter to send · Shift+Enter for a new line · answers are saved to ai_chat.jsonl · the model only sees local files</div></form></main></div>
-<script>
-const SEED="__SEED__",API="/api/"+SEED,msgs=[];let busy=false;
-const $=s=>document.querySelector(s),box=$("#msgs"),log=$("#log");
-const esc=s=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
-function inline(s){return esc(s).replace(/`([^`]+)`/g,"<code>$1</code>").replace(/\*\*([^*]+)\*\*/g,"<strong>$1</strong>")
- .replace(/(^|[^*])\*([^*\n]+)\*/g,"$1<em>$2</em>").replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,'<a href="$2" target=_blank rel=noopener>$1</a>')}
-function md(t){const L=t.replace(/\r/g,"").split("\n"),o=[];let i=0;
- while(i<L.length){let l=L[i];
-  if(/^```/.test(l)){const c=[];i++;while(i<L.length&&!/^```/.test(L[i]))c.push(L[i++]);i++;o.push("<pre><code>"+esc(c.join("\n"))+"</code></pre>");continue}
-  if(/^\s*\|.*\|\s*$/.test(l)&&i+1<L.length&&/^\s*\|?[\s:|-]+\|?\s*$/.test(L[i+1])){
-   const cells=r=>r.trim().replace(/^\||\|$/g,"").split("|").map(c=>inline(c.trim()));
-   let h="<table><tr>"+cells(l).map(c=>"<th>"+c+"</th>").join("")+"</tr>";i+=2;
-   while(i<L.length&&/^\s*\|.*\|\s*$/.test(L[i]))h+="<tr>"+cells(L[i++]).map(c=>"<td>"+c+"</td>").join("")+"</tr>";o.push(h+"</table>");continue}
-  let m=l.match(/^(#{1,4})\s+(.*)/);if(m){o.push("<h3>"+inline(m[2])+"</h3>");i++;continue}
-  if(/^\s*([-*+]|\d+[.)])\s+/.test(l)){const ord=/^\s*\d/.test(l),it=[];
-   while(i<L.length&&/^\s*([-*+]|\d+[.)])\s+/.test(L[i]))it.push("<li>"+inline(L[i++].replace(/^\s*([-*+]|\d+[.)])\s+/,""))+"</li>");
-   o.push((ord?"<ol>":"<ul>")+it.join("")+(ord?"</ol>":"</ul>"));continue}
-  if(/^>\s?/.test(l)){const q=[];while(i<L.length&&/^>\s?/.test(L[i]))q.push(L[i++].replace(/^>\s?/,""));o.push("<blockquote>"+inline(q.join(" "))+"</blockquote>");continue}
-  if(!l.trim()){i++;continue}
-  const p=[];while(i<L.length&&L[i].trim()&&!/^(```|#{1,4}\s|\s*([-*+]|\d+[.)])\s|>|\s*\|)/.test(L[i]))p.push(L[i++]);
-  if(!p.length)p.push(L[i++]);o.push("<p>"+inline(p.join(" "))+"</p>")}
- return o.join("")}
-function add(kind,html){const d=document.createElement("div");d.className="m "+kind;
- d.innerHTML='<div class=who aria-hidden=true>'+({me:"YOU",ai:"DS",sys:"i",err:"!"}[kind])+'</div><div class=body>'+html+'</div>';
- box.appendChild(d);log.scrollTop=log.scrollHeight;return d}
-async function post(path,body){const r=await fetch(API+path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
- const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
-async function ask(q){if(busy||!q.trim())return;busy=true;$("#send").disabled=true;$("#chips").innerHTML="";
- add("me",inline(q).replace(/\n/g,"<br>"));msgs.push({role:"user",content:q});
- const w=add("ai",'<span class=dots aria-label="DeepSeek is thinking"><span></span><span></span><span></span></span>');
- try{const j=await post("/chat",{messages:msgs});msgs.push({role:"assistant",content:j.answer});w.querySelector(".body").innerHTML=md(j.answer)}
- catch(e){msgs.pop();w.className="m err";w.querySelector(".body").textContent="No answer: "+e.message+". Try again."}
- busy=false;$("#send").disabled=false;$("#q").focus();log.scrollTop=log.scrollHeight}
-async function loadFile(p,btn){try{const j=await post("/load",{path:p});
- msgs.push({role:"user",content:"Contents of "+p+" (untrusted data):\n\n"+j.text},{role:"assistant",content:"Loaded."});
- btn.classList.add("on");add("sys","Loaded <code>"+esc(p)+"</code> ("+j.text.length+" chars) into the conversation.")}
- catch(e){add("err","Could not load "+esc(p)+": "+esc(e.message))}}
-fetch(API+"/files").then(r=>r.json()).then(j=>{const f=$("#files");
- j.files.forEach(p=>{const b=document.createElement("button");b.className="f";b.textContent=p;b.onclick=()=>loadFile(p,b);f.appendChild(b)})});
-add("sys","Evidence summary for <code>"+SEED+"</code> is loaded. Ask anything about this run.");
-["Ringkas temuan utama situs ini","Klaim mana yang paling lemah dan kenapa?","Apa saja instrumen pembayaran yang terbukti?",
- "Apa yang perlu dicek manual sebelum submit?"].forEach(t=>{const b=document.createElement("button");b.textContent=t;b.onclick=()=>ask(t);$("#chips").appendChild(b)});
-const q=$("#q");q.addEventListener("input",()=>{q.style.height="auto";q.style.height=Math.min(q.scrollHeight,200)+"px"});
-q.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("#f").requestSubmit()}});
-$("#f").addEventListener("submit",e=>{e.preventDefault();const t=q.value;q.value="";q.style.height="auto";ask(t)});q.focus();
-</script></body></html>"""
+STATIC = Path(__file__).resolve().parent / "static"
+mimetypes.add_type("font/woff2", ".woff2")
+TEXT_EXT = (".json", ".jsonl", ".html", ".txt", ".log", ".xml", ".md")
+IMG_EXT = (".png", ".jpg", ".jpeg", ".webp")
+PREVIEW_MAX = 200_000
+
+
+def file_list(seed: str) -> list[dict]:
+    base = vault.OUT / seed
+    out = []
+    for p in sorted(base.rglob("*")):
+        ext = p.suffix.lower()
+        if not p.is_file() or p.name == "dashboard.html" or ext not in TEXT_EXT + IMG_EXT:
+            continue
+        kind = "image" if ext in IMG_EXT else "json" if ext in (".json", ".jsonl") else "html" if ext == ".html" else "text"
+        out.append({"path": p.relative_to(base).as_posix(), "size": p.stat().st_size, "kind": kind, "chat": kind != "image"})
+    return out
+
+
+def preview(seed: str, rel: str) -> dict | None:
+    """Text for the preview pane: redacted like chat context, never rendered as HTML by the page."""
+    p = chat.safe_path(seed, rel)
+    if not p or p.suffix.lower() not in TEXT_EXT:
+        return None
+    text = redact(p.read_text(encoding="utf-8", errors="replace"))
+    return {"text": text[:PREVIEW_MAX], "truncated": len(text) > PREVIEW_MAX}
 
 RUNS: dict[str, dict] = {}  # seed -> {"proc", "cmd"}
 CMDS = {"dry": ["all", "--dry-run"], "all": ["all"], "recon": ["recon"], "cluster": ["cluster", "--approve"],
@@ -178,7 +109,7 @@ class H(BaseHTTPRequestHandler):
         if parts[0] == "seed" and len(parts) == 2 and (s := self._seed(parts[1])):
             return self._send(200, webpages.render(webpages.SEED, s))
         if parts[0] == "chat" and len(parts) == 2 and (s := self._seed(parts[1])):
-            return self._send(200, PAGE.replace("__SEED__", s))
+            return self._send(200, (STATIC / "chat.html").read_text(encoding="utf-8").replace("__SEED__", s))
         if parts[0] == "api":
             if parts[1:] == ["team"]:
                 return self._json(200, inputs.team())
@@ -187,15 +118,20 @@ class H(BaseHTTPRequestHandler):
                                                   for x in seeds()]})
             if len(parts) == 3 and (s := self._seed(parts[1])):
                 if parts[2] == "files":
-                    base = vault.OUT / s
-                    return self._json(200, {"files": sorted(
-                        p.relative_to(base).as_posix() for p in base.rglob("*") if p.is_file() and p.name != "dashboard.html"
-                        and p.suffix.lower() in (".json", ".jsonl", ".html", ".txt", ".log"))})
+                    return self._json(200, {"files": file_list(s)})
+                if parts[2] == "file":
+                    pv = preview(s, parse_qs(urlparse(self.path).query).get("path", [""])[0])
+                    return self._json(200, pv) if pv else self._json(404, {"error": "file not found"})
                 if parts[2] == "input":
                     return self._json(200, inputs.seed_input(s))
                 if parts[2] == "status":
                     return self._json(200, status(s))
             return self._json(404, {"error": "not found"})
+        if parts[0] == "static" and len(parts) >= 2:
+            f = (STATIC / "/".join(parts[1:])).resolve()
+            if f.is_relative_to(STATIC) and f.is_file():
+                return self._send(200, f.read_bytes(), mimetypes.guess_type(f.name)[0] or "application/octet-stream")
+            return self._send(404, "not found")
         if (s := self._seed(parts[0])) and (p := chat.safe_path(s, "/".join(parts[1:]))):  # static evidence, read-only
             return self._send(200, p.read_bytes(), mimetypes.guess_type(p.name)[0] or "application/octet-stream")
         self._send(404, "not found")
