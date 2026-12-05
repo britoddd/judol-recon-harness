@@ -29,11 +29,11 @@ button{font-family:var(--sans)}
 
 /* header */
 .top{height:56px;flex:none;display:flex;align-items:center;gap:16px;padding:0 16px;border-bottom:1px solid var(--alpha-400);background:var(--bg-100)}
-.crumb{display:flex;align-items:center;gap:10px;min-width:0;font-size:14px}
+.crumb{display:flex;align-items:center;gap:10px;flex:1 1 auto;min-width:0;font-size:14px}.crumb>a{white-space:nowrap}
 .crumb .slash{color:var(--gray-500);font-size:20px;font-weight:200}
 .crumb .seed{font:500 14px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .badge{font:500 11px var(--mono);color:var(--gray-900);border:1px solid var(--alpha-400);border-radius:999px;padding:1px 8px;white-space:nowrap}
-.top nav{margin-left:auto;display:flex;gap:4px}
+.top nav{margin-left:auto;display:flex;gap:4px;flex:none}
 .top nav a{color:var(--gray-900);padding:6px 10px;border-radius:var(--r-sm);transition:background .15s,color .15s}
 .top nav a:hover,.top nav a[aria-current]{color:var(--gray-1000);background:var(--gray-100)}
 
@@ -51,7 +51,6 @@ button{font-family:var(--sans)}
 @media(max-width:1100px){.app,.app.open{grid-template-columns:var(--lw) minmax(0,1fr)}
   .preview{position:fixed;inset:56px 0 0 auto;width:min(var(--rw),100%);z-index:5;transform:translateX(100%);transition:transform .25s var(--ease)}
   .app.open .preview{transform:none;box-shadow:-12px 0 40px rgba(0,0,0,.6)}#rs-r{display:none}}
-@media(max-width:720px){.app,.app.open{grid-template-columns:minmax(0,1fr)}.files,#rs-l{display:none}}
 
 /* output section */
 .out-actions{display:flex;gap:6px;flex-wrap:wrap;margin:0 4px 6px 4px}
@@ -236,6 +235,18 @@ body:not(.nerd) .stats,body:not(.nerd) .totals,body:not(.nerd) .think .tm{displa
 .pv-empty{padding:24px 16px;color:var(--gray-700);font-size:13px}
 .j-k{color:var(--blue-900)}.j-s{color:var(--green-900)}.j-n{color:var(--amber-900)}.j-b{color:#ff8ad8}.j-null{color:var(--gray-700)}
 
+/* narrow: sidebar becomes a drawer (Files button), header and composer tighten, chips scroll sideways */
+.files-btn{display:none}
+@media(max-width:720px){.app,.app.open{grid-template-columns:minmax(0,1fr)}#rs-l{display:none}
+  .files{position:fixed;inset:56px auto 0 0;width:min(300px,88vw);z-index:4;background:var(--bg-100);border-right:1px solid var(--alpha-400);
+    transform:translateX(-100%);transition:transform .25s var(--ease)}
+  .app.files-open .files{transform:none;box-shadow:12px 0 40px rgba(0,0,0,.6)}
+  .files-btn{display:inline-flex}
+  .top{gap:8px;padding:0 10px}.top nav a,.top nav button{padding:6px 7px}.badge{display:none}
+  .chips{flex-wrap:nowrap;overflow-x:auto;padding:0 12px 10px}.chip{flex:none;white-space:nowrap}
+  .composer{padding:0 12px 12px}#log{padding:20px 12px 32px}
+  .hint>span:first-child{display:none}}
+@media(max-width:480px){.crumb>a,.crumb .slash,#nerd{display:none}.auto{font-size:0;gap:0}#stop{padding:0 8px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -243,13 +254,13 @@ body:not(.nerd) .stats,body:not(.nerd) .totals,body:not(.nerd) .think .tm{displa
 <header class="top">
   <div class="crumb"><a href="/" aria-label="All seeds">Judol recon</a><span class="slash" aria-hidden="true">/</span>
     <span class="seed">__SEED__</span><span class="badge">read-only</span></div>
-  <nav aria-label="Seed pages"><a href="/seed/__SEED__">Run</a><a href="/__SEED__/dashboard.html">Dashboard</a><a href="/chat/__SEED__" aria-current="page">DeepSeek</a><button class="nerd-btn" id="nerd" type="button" aria-pressed="false" title="Show token speed, token counts and timers"><span class="dot" aria-hidden="true"></span>Stats</button></nav>
+  <nav aria-label="Seed pages"><button class="nerd-btn files-btn" id="files-btn" type="button" aria-expanded="false" aria-controls="sidebar">Files</button><a href="/seed/__SEED__">Run</a><a href="/__SEED__/dashboard.html">Dashboard</a><a href="/chat/__SEED__" aria-current="page">DeepSeek</a><button class="nerd-btn" id="nerd" type="button" aria-pressed="false" title="Show token speed, token counts and timers"><span class="dot" aria-hidden="true"></span>Stats</button></nav>
 </header>
 
 <div class="app" id="app">
   <div class="rs" id="rs-l" role="separator" aria-orientation="vertical" aria-label="Resize left sidebar" tabindex="0" title="Drag to resize · double-click to reset"></div>
   <div class="rs" id="rs-r" role="separator" aria-orientation="vertical" aria-label="Resize preview panel" tabindex="0" title="Drag to resize · double-click to reset"></div>
-  <aside class="files" aria-label="Output, chats and evidence files">
+  <aside class="files" id="sidebar" aria-label="Output, chats and evidence files">
     <div class="sess-h"><h2>Output</h2></div>
     <div class="out-actions">
       <button class="btn primary sm" id="build" type="button">Build PDF + JSON</button>
@@ -385,6 +396,8 @@ async function preview(x){current=x.path;renderFiles();const body=panel(x.path,k
   const pre=document.createElement("pre");
   if(x.kind==="json")pre.innerHTML=hlJSON(j.text);else pre.textContent=j.text;body.replaceChildren(pre)}
  catch(e){body.innerHTML='<div class="pv-empty"></div>';body.firstChild.textContent="Could not open: "+e.message}}
+{const a=$("#app"),b=$("#files-btn"),set=v=>{a.classList.toggle("files-open",v);b.setAttribute("aria-expanded",v)};
+ b.onclick=()=>set(!a.classList.contains("files-open"));$(".chat").addEventListener("click",()=>set(false))}
 $("#pv-close").onclick=()=>{$("#app").classList.remove("open");current=null;renderFiles()};
 
 /* manual editing: claims.json and report drafts only; evidence stays as captured */
