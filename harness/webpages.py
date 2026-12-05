@@ -115,8 +115,7 @@ async function loadAuto(){let j;try{j=await api("/autorun")}catch(x){return}cons
  const c=$("#a_counts");c.replaceChildren();if(j.total)c.appendChild(el("span","pill idle","done · "+(j.total-j.remaining)+" of "+j.total));
  if(j.current)c.appendChild(el("span","pill run",j.current));const g=Object.keys(j.given_up||{});
  if(g.length){const p=el("span","pill fail","gave up · "+g.length);p.title=g.map(d=>d+": "+j.given_up[d]).join("\n");c.appendChild(p)}
- const sk=Object.keys(j.skipped||{});if(sk.length){const p=el("span","pill idle","skipped (teammate) · "+sk.length);p.title=sk.map(d=>d+": "+j.skipped[d]).join("
-");c.appendChild(p)}
+ const sk=Object.keys(j.skipped||{});if(sk.length){const p=el("span","pill idle","skipped (teammate) · "+sk.length);p.title=sk.map(d=>d+": "+j.skipped[d]).join("\n");c.appendChild(p)}
  if(j.last)c.appendChild(el("span","pill idle","last: "+j.last.domain+" · "+j.last.result+(j.last.sheet?" · "+j.last.sheet:"")))}
 $("#a_on").onchange=async e=>{say($("#a_msg"),"",1);try{await api("/autorun",{enabled:e.target.checked})}catch(x){say($("#a_msg"),x.message);
  e.target.checked=!e.target.checked}loadAuto()};
