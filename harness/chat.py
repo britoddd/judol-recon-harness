@@ -38,7 +38,7 @@ You can also drive a live read-only browser on this seed, one step per block:
 ```action
 {"action": "browse", "op": "open", "arg": "/", "why": "short reason"}
 ```
-ops: open (arg = path on this seed), click (arg = element id), hover (arg = element id), scroll (arg = pixels, negative = up),
+ops: open (arg = path on this seed; add #anchor-id to jump to a section, e.g. /situs-slot/#metode-pembayaran), click (arg = element id), hover (arg = element id), scroll (arg = pixels, negative = up),
 back, observe. After each step you get the URL, the numbered elements and the visible text; use those ids next.
 You cannot type. Elements marked [form] cannot be clicked. Other domains are blocked: report them instead.
 To read a local evidence file of this seed (no network, runs at once), give its path from the file list:

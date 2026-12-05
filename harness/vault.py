@@ -6,6 +6,11 @@ from pathlib import Path
 OUT = Path(os.environ.get("OUTPUT_DIR") or ("/work/output" if Path("/work/output").is_dir() else "output"))
 
 
+def domains() -> list[str]:
+    """Every seed with a vault folder ('_' folders are harness state, not seeds)."""
+    return sorted(p.name for p in OUT.iterdir() if p.is_dir() and not p.name.startswith("_")) if OUT.is_dir() else []
+
+
 def ddir(domain: str) -> Path:
     p = OUT / domain
     (p / "raw").mkdir(parents=True, exist_ok=True)
@@ -27,7 +32,7 @@ def save_raw(domain: str, name: str, body: bytes) -> str:
     p = ddir(domain) / "raw" / name
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_bytes(body)
-    return str(p.relative_to(OUT / domain))
+    return p.relative_to(OUT / domain).as_posix()
 
 
 def load_raw(domain: str, name: str) -> str:

@@ -22,6 +22,22 @@ def _dns(d, rt):
         return set()
 
 
+def vault_matches(ctx) -> dict[str, list[str]]:
+    """Other seeds already in the vault that share a tracker ID or the favicon hash with this one. No network:
+    compares saved trackers.json / favicon.json, so a GTM-XXXX reused across seeds surfaces the shared operator."""
+    ids, fav = _flat_ids(ctx.load("trackers").get("ids", {})), ctx.load("favicon").get("mmh3")
+    out = {}
+    for d in vault.domains():
+        if etld1(d) == etld1(ctx.domain):
+            continue
+        why = [f"vault:{i}" for i in sorted(ids & _flat_ids(vault.load(d, "trackers", {}).get("ids") or {}))]
+        if fav is not None and (vault.load(d, "favicon", {}) or {}).get("mmh3") == fav:
+            why.append("vault:favicon")
+        if why:
+            out[d] = why
+    return out
+
+
 def candidates(ctx) -> dict[str, list[str]]:
     seed = etld1(ctx.domain)
     tls, alt = ctx.load("tls"), ctx.load("altlinks")
@@ -33,6 +49,9 @@ def candidates(ctx) -> dict[str, list[str]]:
             src.setdefault(d, [])
             why not in src[d] and src[d].append(why)
 
+    for d, whys in vault_matches(ctx).items():  # strongest first: they survive the MAX_CANDIDATES cut
+        for w in whys:
+            add(d, w)
     for n in (tls.get("leaf") or {}).get("san", []):
         add(n, "san")
     for row in tls.get("crtsh", []):
@@ -42,6 +61,8 @@ def candidates(ctx) -> dict[str, list[str]]:
         add(d, "altlinks")
     for d in ctx.inp.get("candidates") or []:
         add(d, "user")
+    for d in alt.get("hreflang", []):  # declared language versions: same publisher network, validated like any other
+        add(d, "hreflang")
     return dict(list(src.items())[:MAX_CANDIDATES])
 
 

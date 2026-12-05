@@ -34,6 +34,19 @@ ELEMENTS_JS = """(max) => {
   }
   return out;
 }"""
+# Text near the viewport (a screen above, two below), not the top of the page: after a scroll or an
+# open of /page/#anchor the model reads the section it is looking at. Hidden nodes have no box and drop out.
+VIEW_TEXT_JS = """(max) => {
+  const w = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
+  const r = document.createRange(), out = []; let n, len = 0;
+  while ((n = w.nextNode()) && len < max) {
+    const t = n.textContent.replace(/\\s+/g, ' ').trim();
+    if (!t || ['SCRIPT', 'STYLE', 'NOSCRIPT'].includes(n.parentElement && n.parentElement.tagName)) continue;
+    r.selectNodeContents(n); const b = r.getBoundingClientRect();
+    if (b.height && b.bottom > -innerHeight && b.top < innerHeight * 2) { out.push(t); len += t.length + 1; }
+  }
+  return out.join('\\n');
+}"""
 
 
 class Session:
@@ -151,7 +164,7 @@ class Session:
                 "viewport": VIEWPORT, "cursor": self.cursor, "user_agent": UA, "edited": False,
                 "sha256": hashlib.sha256(f.read_bytes()).hexdigest(), "blocked": self.blocked}
         f.with_suffix(".json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
-        text = redact(pg.evaluate("document.body ? document.body.innerText : ''"))[:3000]
+        text = redact(pg.evaluate(VIEW_TEXT_JS, 3000))[:3000]
         return {**meta, "shot": f"browse/{f.name}", "text": text, "elements": els,
                 "scroll_y": pg.evaluate("Math.round(scrollY)"), "page_h": pg.evaluate("document.body ? document.body.scrollHeight : 0")}
 
@@ -180,5 +193,5 @@ def for_model(r: dict) -> str:
     for e in r["elements"]:
         lines.append(f"[{e['id']}] {e['tag']}{' [form]' if e['field'] else ''}{'' if e['onscreen'] else ' (offscreen)'} {e['text']!r}"
                      + (f" -> {e['href']}" if e["href"] else ""))
-    lines.append("Visible text:\n" + r["text"])
+    lines.append("Text around the current scroll position:\n" + r["text"])
     return "\n".join(lines)
