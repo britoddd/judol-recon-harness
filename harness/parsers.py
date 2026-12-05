@@ -2,6 +2,7 @@
 import base64
 import html as htmllib
 import re
+from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse
 
 import mmh3
@@ -103,6 +104,8 @@ def ad_audit(html: str) -> dict:
         "sponsored_links": len(re.findall(r'(?i)rel\s*=\s*["\'][^"\']*sponsored', html)),
         "play_store": sorted(set(re.findall(r"play\.google\.com/store/apps/details\?id=([\w.]+)", html))),
         "apk_links": sorted({h for h in hrefs if re.search(r"(?i)\.apk(\?|$)", h)})[:10],
+        "affiliate_paths": sorted({urlparse(h).path for h in hrefs if AFF_PATH_RX.search(urlparse(h).path)})[:20],
+        "disclosure": disclosures(visible_text(html)),
     }
 
 
@@ -116,12 +119,17 @@ def name_pattern(a: str, b: str) -> list[str]:
     return sorted(tok(a) & tok(b))
 
 
+_MIN = r"min(?:imal|imum|\.)?"
+_AMT = r"(?:rp\.?\s?)?\d(?:[\d.,]*\d)?\s*(?:rb|ribu|k|jt|juta)?"
+
+
 def pay_extras(text: str) -> dict:
-    """PAY_MAP extras: minimum deposit / withdraw and operating hours, quoted from the page."""
+    """PAY_MAP extras: minimum deposit / withdraw and operating hours, quoted from the page.
+    Both word orders: 'minimal deposit Rp 10.000' and 'deposit min Rp 50.000'."""
     q = lambda rx: (m.group(0).strip() if (m := re.search(rx, text, re.I)) else None)
     return {
-        "min_deposit": q(r"min(?:imal|\.)?\s*(?:deposit|depo)\W{0,15}(?:rp\.?\s?)?[\d.,]+\s*(?:rb|ribu|k)?"),
-        "min_withdraw": q(r"min(?:imal|\.)?\s*(?:withdraw|wd|penarikan)\W{0,15}(?:rp\.?\s?)?[\d.,]+\s*(?:rb|ribu|k)?"),
+        "min_deposit": q(rf"{_MIN}\s*(?:deposit|depo)\W{{0,15}}{_AMT}|(?:deposit|depo)\s*{_MIN}\W{{0,15}}{_AMT}"),
+        "min_withdraw": q(rf"{_MIN}\s*(?:withdraw|wd|penarikan)\W{{0,15}}{_AMT}|(?:withdraw|wd|penarikan)\s*{_MIN}\W{{0,15}}{_AMT}"),
         "hours": q(r"(?:online|layanan|buka|jam operasional|live chat)\W{0,20}24\s*jam|24\s*jam\s*(?:nonstop|online)?"),
     }
 
@@ -203,6 +211,158 @@ def number_in(num: str, raw: str) -> bool:
     """Verification against raw response: digits must appear contiguously in the digit stream or the text."""
     d = _digits(num)
     return bool(d) and (d in _digits(raw) or d in re.sub(r"[\s.-]", "", raw))
+
+
+# ---------- payment methods named on a guide page (no account number needed) ----------
+# Fixed, auditable list -> (kind, regex). Deterministic: no model involved.
+PAY_NAMES = {
+    "bca": ("bank", r"bca"), "bni": ("bank", r"bni"), "bri": ("bank", r"bri"), "mandiri": ("bank", r"mandiri"),
+    "cimb": ("bank", r"cimb(?:\s*niaga)?"), "permata": ("bank", r"permata(?:\s*bank)?"), "danamon": ("bank", r"danamon"),
+    "ovo": ("ewallet", r"ovo"), "dana": ("ewallet", r"dana"), "gopay": ("ewallet", r"go[\s-]?pay"),
+    "shopeepay": ("ewallet", r"shopee[\s-]?pay"), "linkaja": ("ewallet", r"link[\s-]?aja"),
+    "qris": ("qris", r"qris"), "virtual account": ("va", r"virtual\s+account"),
+}
+AMBIGUOUS = {"dana", "mandiri", "permata"}  # also plain Indonesian words ("transfer dana", "usaha mandiri")
+_PROV = r"(?<![a-z])(?:bca|bni|bri|cimb|danamon|ovo|go[\s-]?pay|shopee[\s-]?pay|link[\s-]?aja|qris|e-?wallet)(?![a-z])"
+_SEP = r"\s*(?:[,/&|;·]|\s(?:dan|atau|and|or)\s)\s*"  # list separator: 'OVO, DANA' / 'OVO dan DANA'
+
+
+def _in_list(text: str, m) -> bool:
+    return bool(re.search(rf"(?i){_PROV}{_SEP}$", text[max(0, m.start() - 30): m.start()])
+                or re.match(rf"(?i){_SEP}{_PROV}", text[m.end(): m.end() + 30]))
+
+
+def payment_mentions(text: str) -> dict:
+    """{provider: {kind, count, quote}}. An ambiguous name counts only in caps, as 'Bank X', or next to another
+    provider in a list (e.g. 'OVO, DANA, GoPay')."""
+    out = {}
+    for name, (kind, rx) in PAY_NAMES.items():
+        for m in re.finditer(rf"(?i)(?<![a-z]){rx}(?![a-z])", text):
+            if name in AMBIGUOUS and not (
+                    m.group(0).isupper() or re.search(r"(?i)bank\s*$", text[max(0, m.start() - 8): m.start()])
+                    or _in_list(text, m)):
+                continue
+            hit = out.setdefault(name, {"kind": kind, "count": 0,
+                                        "quote": " ".join(text[max(0, m.start() - 60): m.end() + 60].split())})
+            hit["count"] += 1
+    return out
+
+
+def payment_section(html: str) -> tuple[str, str] | None:
+    """(heading, section text) of the first heading about payment methods; the section runs to the next heading of
+    the same or a higher level. Guide pages put banks / e-wallets there, not on /deposit."""
+    m = re.search(r"(?is)<h([1-6])\b[^>]*>((?:(?!</h\1>).)*?(?:pembayaran|payment|metode deposit|cara deposit|"
+                  r"deposit (?:dan|&|&amp;) (?:penarikan|withdraw))(?:(?!</h\1>).)*?)</h\1>", html)
+    if not m:
+        return None
+    end = re.compile(rf"(?i)<h[1-{m.group(1)}]\b").search(html, m.end())
+    return visible_text(m.group(2)), visible_text(html[m.end(): end.start() if end else m.end() + 30000])
+
+
+# ---------- follow the gambling links ----------
+GAMBLING_RX = re.compile(r"(?i)slot|poker|togel|kasino|casino|betting|sportsbook|gambl|baccarat|roulette|sabung|"
+                         r"(?<![a-z])judi(?![a-z])|t[aà]i[\s-]?x[iỉ]u|n[oổ][\s-]?h[uũ]")
+AFF_PATH_RX = re.compile(r"(?i)/(?:visit|go|goto|out|recommends|refer|aff)/[\w.-]+/?$")
+NO_FOLLOW_RX = re.compile(r"(?i)login|logout|signin|sign-in|register|wp-admin|wp-login|/cart|checkout|"
+                          r"\.(?:apk|zip|pdf|jpe?g|png|gif|webp|svg)$")
+CHROME_RX = re.compile(r"(?i)footer|sidebar|widget|partner|sponsor|banner|advert|(?<![a-z])ads?(?![a-z])")
+_VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+
+
+class _Zones(HTMLParser):
+    """Split a page into main text and 'chrome' (footer / aside / sidebar / widget / partner / sponsor blocks) and
+    note the zone of each anchor. ponytail: class/id keyword heuristic; add rendered-layout boxes if it misfires."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.main, self.chrome, self.anchors = [], [], []  # anchors: (href, in_chrome, text)
+        self.ch = None  # [tag, depth] of the chrome element we are inside
+        self.a = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag in _VOID:
+            return
+        at = dict(attrs)
+        if self.ch:
+            self.ch[1] += tag == self.ch[0]
+        elif tag in ("footer", "aside") or CHROME_RX.search(f"{at.get('class') or ''} {at.get('id') or ''}"):
+            self.ch = [tag, 1]
+        if tag == "a" and at.get("href"):
+            self.a = [at["href"].strip(), bool(self.ch), ""]
+
+    def handle_endtag(self, tag):
+        if tag == "a" and self.a:
+            self.anchors.append(tuple(self.a))
+            self.a = None
+        if self.ch and tag == self.ch[0]:
+            self.ch[1] -= 1
+            if not self.ch[1]:
+                self.ch = None
+
+    def handle_data(self, data):
+        (self.chrome if self.ch else self.main).append(data)
+        if self.a:
+            self.a[2] += data
+
+
+def zones(html: str) -> _Zones:
+    z = _Zones()
+    z.feed(re.sub(r"(?is)<(script|style|noscript)[^>]*>.*?</\1>", " ", html))
+    z.close()
+    return z
+
+
+def gambling_links(html: str, base: str, seed: str) -> list[dict]:
+    """Same-site anchors whose path or text names a gambling product: [{url, text, chrome}], main-content links first.
+    Affiliate exits (/visit/<id>) and login / register pages are never followed."""
+    out, seen = [], {base.split("#")[0].rstrip("/")}
+    for href, chrome, text in zones(html).anchors:
+        if href.startswith(("javascript:", "mailto:", "tel:", "#")):
+            continue
+        url = urljoin(base, href).split("#")[0]
+        u = urlparse(url)
+        if u.scheme not in ("http", "https") or etld1(u.hostname or "") != etld1(seed) or url.rstrip("/") in seen:
+            continue
+        if AFF_PATH_RX.search(u.path) or NO_FOLLOW_RX.search(u.path) or not GAMBLING_RX.search(u.path + " " + text):
+            continue
+        seen.add(url.rstrip("/"))
+        out.append({"url": url, "text": " ".join(text.split())[:120], "chrome": chrome})
+    return sorted(out, key=lambda x: (x["chrome"], x["url"].count("/")))
+
+
+def placement(html: str) -> dict:
+    """Is the judol content the page's own ('main') or a block slipped into a footer / partner / widget ('boilerplate')?"""
+    z = zones(html)
+    main, chrome = " ".join(z.main), " ".join(z.chrome)
+    km, kc = content_signals(main)["keywords"], content_signals(chrome)["keywords"]
+    hits = [c for h, c, t in z.anchors if GAMBLING_RX.search(h + " " + t)]
+    a_main, a_chrome = hits.count(False), hits.count(True)
+    lines = [ln for ln in visible_text(html).split("\n") if ln.strip()]
+    judol_lines = sum(1 for ln in lines if content_signals(ln)["keywords"])
+    where = "none" if not (km or kc or hits) else "main" if (len(km) >= 2 or a_main) else "boilerplate"
+    return {"placement": where, "keywords_main": km, "keywords_chrome": kc, "gambling_anchors_main": a_main,
+            "gambling_anchors_chrome": a_chrome, "judol_line_share": round(judol_lines / len(lines), 3) if lines else 0.0,
+            "main_text_share": round(len(main) / max(1, len(main) + len(chrome)), 3)}
+
+
+DISCLOSURE_RX = r"(?i)[^.\n]{0,140}\b(?:komisi|afiliasi|affiliate|commission|disclosure|bersponsor|sponsored)\b[^.\n]{0,140}"
+
+
+def disclosures(text: str) -> list[str]:
+    """Affiliate / commission disclosure sentences, quoted."""
+    return list(dict.fromkeys(" ".join(m.group(0).split()) for m in re.finditer(DISCLOSURE_RX, text)))[:3]
+
+
+def hreflang_domains(html: str, base: str, seed: str) -> list[str]:
+    """Other registered domains the page declares as its language versions (<link rel=alternate hreflang=..>)."""
+    out = []
+    for tag in re.findall(r"(?is)<link\b[^>]*>", html):
+        m = re.search(r'(?i)\bhref\s*=\s*["\']([^"\']+)', tag)
+        if m and re.search(r"(?i)\bhreflang\s*=", tag):
+            d = etld1(urlparse(urljoin(base, m.group(1))).hostname or "")
+            if d and d != etld1(seed) and d not in out:
+                out.append(d)
+    return out
 
 
 # ---------- sensitive path classification ----------

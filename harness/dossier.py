@@ -344,7 +344,19 @@ def story(domain, A, inp, claims, cj, pages, sink):
                                        f"withdraw {'ya' if con.get('has_withdraw') else 'tidak terdeteksi'}"),
                   ("Pasaran togel", ", ".join(con.get("pasaran", [])) or "-"),
                   ("Klasifikasi AI", f"{A['classify'].get('category')}: {'; '.join(A['classify'].get('reasons', [])[:3])}"
-                   if A["classify"].get("category") else "tidak dipakai")]))
+                   if A["classify"].get("category") else "tidak dipakai"),
+                  ("Posisi konten judol", {"main": "konten utama situs", "boilerplate": "hanya blok footer / partner / "
+                   "widget (sisipan)", "none": "tidak ada"}.get(con.get("placement"), "-")
+                   + (f"; {con.get('gambling_anchors_main', 0)} tautan judi di konten utama, "
+                      f"{con.get('gambling_anchors_chrome', 0)} di footer/sidebar" if con.get("placement") else ""))]))
+    crawled = [p for p in con.get("crawl", []) if "skipped" not in p]
+    if crawled:
+        st.append(P("Halaman judi satu klik di bawah beranda (GET, domain seed saja; tautan keluar afiliasi tidak diikuti):", "note"))
+        st.append(table([["Halaman", "Kata kunci", "Metode bayar disebut", "Min. deposit"]] + [
+            [p["url"], ", ".join(p.get("keywords", [])[:5]) or "-", ", ".join(sorted(p.get("mentions") or {})) or "-",
+             (p.get("extras") or {}).get("min_deposit") or "-"] for p in crawled],
+            [60 * mm, 45 * mm, W - 135 * mm, 30 * mm]))
+        st += shot(domain, A, "guide", "halaman panduan judi di domain seed", num)
     excerpt, dropped = readable(con.get("text_excerpt", "")[:1200])
     if excerpt.strip():
         st.append(P("Kutipan teks halaman (apa adanya):", "note"))
@@ -358,6 +370,9 @@ def story(domain, A, inp, claims, cj, pages, sink):
     if alt.get("mirrors"):
         st.append(kv([("Halaman link alternatif", alt["page"]), ("Mirror", ", ".join(alt["mirrors"]))]))
         st += shot(domain, A, "altlinks", "halaman link alternatif", num)
+    if alt.get("hreflang"):
+        st.append(kv([("Jaringan hreflang", f"{len(alt['hreflang'])} domain dinyatakan sebagai versi bahasa: "
+                                            + ", ".join(alt["hreflang"][:25]) + ". Kandidat klaster, bukan bukti klaster.")]))
     if cl.get("approved"):
         st.append(P("Pengelompokan memakai minimal dua jenis sinyal independen, minimal satu sinyal kuat (favicon, tracker, "
                     "SAN). Tidak ada klaster yang dibentuk dari satu sinyal tunggal."))
@@ -385,7 +400,13 @@ def story(domain, A, inp, claims, cj, pages, sink):
         rows.append(["QRIS", f"NMID {n_}", "-", "NMID pada teks halaman"])
     for x in pp["va"]:
         rows.append(["VA", x["number"], "-", f"Prefix {x.get('prefix')}"])
+    for name, m in sorted((pay.get("mentions") or {}).items()):
+        rows.append([{"bank": "Bank", "ewallet": "E-wallet", "qris": "QRIS", "va": "VA"}.get(m.get("kind"), "-") + " (disebut)",
+                     name.upper(), "-", f"\"{m.get('quote', '')[:110]}\" ({m.get('url', '-')})"])
     st.append(table(rows, [22 * mm, 44 * mm, 40 * mm, W - 106 * mm]) if len(rows) > 1 else P("Tidak ada instrumen terdeteksi."))
+    if pay.get("mentions"):
+        st.append(P("Baris '(disebut)': nama metode pembayaran yang tercantum di halaman, dicocokkan dengan daftar tetap "
+                    "(regex, bukan AI). Tanpa nomor rekening; tidak dipakai sebagai klaim PAY_*.", "note"))
     st += shot(domain, A, "deposit", "halaman deposit, daftar metode dan nomor rekening", num)
     ex = pay.get("extras") or {}
     st.append(kv([("Minimal deposit", ex.get("min_deposit") or "-"), ("Minimal withdraw", ex.get("min_withdraw") or "-"),
@@ -499,7 +520,7 @@ def ua_note(live: dict) -> str:
 
 def auto_summary(domain, A):
     con, p = A["content"], C.payments(A)
-    parts = [f"Situs {domain} " + ("menampilkan ciri judi daring" if con.get("judol_like") else "diperiksa")
+    parts = [f"Situs {domain} " + ("menampilkan ciri judi daring" if C.rule_judol(con) else "diperiksa")
              + (f" dengan kata kunci {', '.join(con.get('keywords', [])[:5])}." if con.get("keywords") else ".")]
     n = sum(len(v) for v in p.values())
     if n:

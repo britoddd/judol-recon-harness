@@ -31,10 +31,18 @@ DEEP = {"env": "DEEP_ENV", "git": "DEEP_GIT", "log": "DEEP_LOG", "dirlist": "DEE
 WIB = timezone(timedelta(hours=7))
 
 
+def rule_judol(con: dict) -> bool:
+    """Deterministic judol floor from the content stage: judol pages hosted on the seed, or judol in the home page's
+    main content. Judol words only in a footer / partner block do not count (handbook 13.11). Old artifacts without
+    the field fall back to the home-page keyword rule."""
+    return con.get("rule_category") == "judol" if "rule_category" in con else bool(con.get("judol_like"))
+
+
 def auto_category(A: dict) -> str:
-    """Rule-based, not model-decided: keyword signals must agree with the model, else 'tidak_yakin' (handbook 13.11)."""
-    rule, ai = A["content"].get("judol_like"), A["classify"].get("category")
-    if rule and ai in (None, "judol"):
+    """Rule-based, not model-decided: the deterministic floor wins unless the model names another category
+    (penipuan / ilegal_lain); a model 'tidak_yakin' no longer erases hard evidence. No floor -> cautious (13.11)."""
+    rule, ai = rule_judol(A["content"]), A["classify"].get("category")
+    if rule and ai not in ("penipuan", "ilegal_lain"):
         return "judol"
     if not rule and ai in ("penipuan", "ilegal_lain"):
         return ai
@@ -78,7 +86,7 @@ def derive(A: dict, inp: dict) -> list[dict]:
     con, live, dns_, arc, who, fp = A["content"], A["liveness"], A["dns"], A["archive"], A["whois"], A["fingerprint"]
     status = (live.get("get") or {}).get("status")
     home_shot = any(s.get("name") == "home" and "error" not in s for s in A["screenshots"].get("shots", []))
-    judol = con.get("judol_like") or A["classify"].get("category") == "judol"
+    judol = rule_judol(con) or A["classify"].get("category") == "judol"
 
     # A.1 bukti dasar
     if live.get("alive") and home_shot and judol:
@@ -88,8 +96,10 @@ def derive(A: dict, inp: dict) -> list[dict]:
         perma = (arc.get("urlscan") or {}).get("permalink") or (arc.get("wayback") or {}).get("url")
         add("EVID_ACTIVE", "live", f"Header HTTP {status}, IP {dns_['A'][0]}, {asns[0]['asn']} {asns[0].get('name', '')}"
             + (", permalink arsip" if perma else ""))
-    if len(con.get("keywords", [])) >= 3 and (con.get("has_deposit") or con.get("has_rtp_table") or con.get("pasaran")):
-        add("EVID_KEYWORD", "judol", "Kata kunci: " + ", ".join(con["keywords"][:6]))
+    kw_ok = lambda c: len(c.get("keywords", [])) >= 3 and (c.get("has_deposit") or c.get("has_rtp_table") or c.get("pasaran"))
+    src = next((c for c in [con, *[p for p in con.get("crawl", []) if "skipped" not in p]] if kw_ok(c)), None)
+    if src:  # home first; else the first gambling guide page one click below it
+        add("EVID_KEYWORD", "judol", "Kata kunci: " + ", ".join(src["keywords"][:6]) + (f" ({src['url']})" if src is not con else ""))
     stack = [x for x in [fp.get("server"), fp.get("cdn"), fp.get("generator")] + fp.get("tech", []) if x]
     if stack and who.get("registrar"):
         add("EVID_FINGERPRINT", "live", f"Stack {', '.join(stack[:4])}; registrar {who['registrar']}")
@@ -125,7 +135,7 @@ def derive(A: dict, inp: dict) -> list[dict]:
     fams = [k for k in ("ga4", "ua", "gtm", "adsense", "meta_pixel") if ids.get(k)]
     if len(fams) >= 2:
         add("ADS_AUDIT", "ads", f"Audit pelacak: {', '.join(fams)}; affiliate {aud.get('affiliate_params') or '-'}; "
-                                f"sponsored {aud.get('sponsored_links', 0)}")
+                                f"sponsored {aud.get('sponsored_links', 0)}; tautan keluar afiliasi {len(aud.get('affiliate_paths', []))}")
     if aud.get("play_store") or aud.get("apk_links"):
         add("ADS_STORE", "ads", f"Play Store {aud['play_store'][0]}" if aud.get("play_store") else "Tautan APK di halaman")
     ok_end = {etld1(inp["seed_domain"])} | set(A["altlinks"].get("mirrors", [])) | set(cl.get("validated", []))

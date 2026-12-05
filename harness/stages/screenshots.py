@@ -20,6 +20,9 @@ def targets(ctx) -> list[tuple[str, str]]:
     pay = ctx.load("payment")
     if pay.get("status") == 200:
         t.append(("deposit", pay["url"]))
+    guide = (pay.get("guide_pages") or ctx.load("content").get("judol_pages") or [])[:1]
+    if guide:  # the gambling guide one click below home: often the real evidence page
+        t.append(("guide", guide[0]))
     alt = ctx.load("altlinks")
     if alt.get("page"):
         t.append(("altlinks", alt["page"]))
