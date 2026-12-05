@@ -70,5 +70,44 @@ class ModelRetries(unittest.TestCase):
         self.assertIsNone(model.parse_json("{}"))
 
 
+class SheetClaims(unittest.TestCase):
+    def test_rows_claimed_by_a_teammate_are_skipped(self):
+        rows = [{"Domain": "a.com", "Checked by": ""}, {"Domain": "b.com", "Checked by": "Budi"},
+                {"Domain": "c.com", "Checked by": autorun.AUTO_TAG}, {"Domain": "d.com", "Checked by": autorun.sheet.ME}]
+        self.assertEqual(autorun.domains(rows), ["a.com", "c.com", "d.com"])
+
+    def test_flag_note_replaces_old_auto_segment_keeps_human_text(self):
+        n1 = autorun.flag_note("cek manual: QRIS ada", "3 klaim")
+        n2 = autorun.flag_note(n1, "5 klaim")
+        self.assertTrue(n2.startswith("cek manual: QRIS ada | " + autorun.FLAG))
+        self.assertIn("5 klaim", n2)
+        self.assertNotIn("3 klaim", n2)
+
+    def test_claim_writes_only_into_an_empty_cell(self):
+        with mock.patch.object(autorun.sheet, "row", return_value={"Domain": "a.com", "Checked by": ""}), \
+                mock.patch.object(autorun.sheet, "write") as w:
+            self.assertIsNone(autorun.claim("a.com"))
+        w.assert_called_once_with("a.com", [{"col": "Checked by", "old": "", "new": autorun.AUTO_TAG}], False)
+
+    def test_claim_leaves_a_teammates_row_alone(self):
+        with mock.patch.object(autorun.sheet, "row", return_value={"Domain": "a.com", "Checked by": "Budi"}), \
+                mock.patch.object(autorun.sheet, "write") as w:
+            self.assertEqual(autorun.claim("a.com"), "claimed by Budi")
+        w.assert_not_called()
+
+    def test_claim_race_lost_is_a_skip(self):  # the web app refuses: someone claimed it between read and write
+        with mock.patch.object(autorun.sheet, "row", return_value={"Domain": "a.com", "Checked by": ""}), \
+                mock.patch.object(autorun.sheet, "write", side_effect=RuntimeError("conflict")):
+            self.assertIn("could not claim", autorun.claim("a.com"))
+
+    def test_record_conflict_goes_to_approval_queue(self):
+        with mock.patch.object(autorun.sheet, "row", return_value={"Domain": "a.com", "Notes": ""}), \
+                mock.patch.object(autorun.sheet, "changes", return_value=([{"col": "Notes", "old": "", "new": "x"}], True)), \
+                mock.patch.object(autorun.sheet, "write", side_effect=RuntimeError("conflict")), \
+                mock.patch.object(autorun.sheet, "propose") as p:
+            self.assertEqual(autorun.record("a.com", ok=False, why="timeout"), "conflict: queued for approval")
+        p.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()
