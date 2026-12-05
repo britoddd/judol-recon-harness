@@ -22,7 +22,7 @@ def load_input(path, domain):
 
 def main():
     ap = argparse.ArgumentParser(prog="harness")
-    ap.add_argument("cmd", choices=["web", "doctor", "hunt", "chat", "recon", "cluster", "claims", "dossier", "report-draft", "dashboard", "all"])
+    ap.add_argument("cmd", choices=["web", "doctor", "hunt", "triage", "chat", "recon", "cluster", "claims", "dossier", "report-draft", "dashboard", "all"])
     ap.add_argument("--input", default="input.json", help="optional; team/contact and per-seed fields can live in output/")
     ap.add_argument("--domain")
     ap.add_argument("--dry-run", action="store_true", help="print planned requests, send nothing")
@@ -31,7 +31,27 @@ def main():
     ap.add_argument("--capture", help="screenshot one path on the seed only, e.g. /promo (GET, read-only)")
     ap.add_argument("--keyword", default="gacor", help="hunt: keyword to look for in certificate names")
     ap.add_argument("--days", type=int, default=3, help="hunt: only certificates issued in the last N days")
+    ap.add_argument("--domains", default="", help="triage: sites to score quickly, comma or space separated")
+    ap.add_argument("--list", help="triage: file with one site per line (# comments allowed)")
+    ap.add_argument("--workers", type=int, default=4, help="triage: sites scanned in parallel")
     a = ap.parse_args()
+    if a.cmd == "triage":
+        from . import parsers, triage
+        raw = a.domains.replace(",", " ").split()
+        if a.list:
+            with open(a.list, encoding="utf-8") as f:
+                raw += [ln.split("#")[0].strip() for ln in f]
+        try:
+            ds = list(dict.fromkeys(parsers.normalize_domain(x) for x in raw if x))
+        except ValueError as e:
+            sys.exit(f"triage: {e}")
+        if not ds:
+            sys.exit("triage: give sites with --domains a.com,b.com or --list sites.txt")
+        if a.dry_run:
+            sys.exit("triage has no dry-run; use: recon --domain <site> --dry-run")
+        rows = triage.run(ds, a.workers)
+        print("\n" + triage.table(rows) + f"\n\nfull results -> {triage.dump(rows)}")
+        return
     if a.cmd == "doctor":
         from . import doctor
         sys.exit(doctor.run())
