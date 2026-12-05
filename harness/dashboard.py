@@ -4,51 +4,39 @@ from datetime import datetime, timezone
 from html import escape as e
 
 from . import claims as C
-from . import vault
+from . import theme, vault
 from .stages import RECON
 
-CSS = """
-:root{--bg:#0f172a;--card:#172033;--muted:#10192e;--fg:#e2e8f0;--fg2:#94a3b8;--line:rgba(255,255,255,.08);
---ok:#34d399;--warn:#fbbf24;--err:#f87171;--info:#60a5fa;--accent:#059669;--auto:#38bdf8;--semi:#a78bfa;--juri:#f472b6;
---sans:system-ui,-apple-system,"Segoe UI",Roboto,"Fira Sans",sans-serif;--mono:ui-monospace,"Fira Code",Consolas,monospace}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 var(--sans)}
-a{color:var(--info);text-decoration:none}a:hover{text-decoration:underline}a:focus-visible,summary:focus-visible{outline:2px solid #fff;outline-offset:2px}
-.wrap{max-width:1360px;margin:0 auto;padding:24px 20px 48px}
-header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end;justify-content:space-between;margin-bottom:20px}
-h1{margin:0;font:600 26px/1.2 var(--mono);letter-spacing:-.01em;word-break:break-all}
-h2{margin:0 0 12px;font-size:13px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--fg2)}
-.meta{display:flex;flex-wrap:wrap;gap:8px}.chip{background:var(--muted);border:1px solid var(--line);border-radius:999px;
-padding:3px 10px;font-size:13px;color:var(--fg2)}.chip b{color:var(--fg);font-weight:600}.tag{font-size:11px;color:var(--warn);margin-left:4px}
-.grid{display:grid;gap:16px}.kpis{grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin-bottom:16px}
-.two{grid-template-columns:minmax(0,3fr) minmax(0,2fr);margin-bottom:16px}.three{grid-template-columns:repeat(auto-fit,minmax(320px,1fr));margin-bottom:16px}
+CSS = theme.CSS + """
+.meta{display:flex;flex-wrap:wrap;gap:6px}.chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;
+ border:1px solid var(--alpha-400);border-radius:999px;font-size:13px;color:var(--gray-900);background:var(--bg-100)}
+.chip b{color:var(--gray-1000);font-weight:500}.tag{font:500 10px var(--mono);color:var(--amber);border:1px solid rgba(245,165,36,.3);
+ border-radius:4px;padding:0 4px;margin-left:2px}
+.kpis{grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin-bottom:16px}
+.two{grid-template-columns:minmax(0,3fr) minmax(0,2fr);margin-bottom:16px;align-items:start}
+.three{grid-template-columns:repeat(auto-fit,minmax(320px,1fr));margin-bottom:16px;align-items:start}
 @media(max-width:900px){.two{grid-template-columns:1fr}}
-.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;min-width:0;overflow-x:auto}
-.kpi .v{font:600 28px/1.1 var(--mono);margin:4px 0}.kpi .s{font-size:13px;color:var(--fg2)}
-.bar{height:6px;background:var(--muted);border-radius:3px;overflow:hidden;margin-top:8px}.bar i{display:block;height:100%;background:var(--accent)}
-.alerts{list-style:none;margin:0 0 16px;padding:0;display:grid;gap:8px}
-.alerts li{display:flex;gap:10px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-left:3px solid var(--warn);
-border-radius:8px;padding:10px 14px;font-size:14px}.alerts li.err{border-left-color:var(--err)}.alerts li.info{border-left-color:var(--info)}
-table{width:100%;border-collapse:collapse;font-size:14px}th{text-align:left;font-weight:600;color:var(--fg2);font-size:12px;
-text-transform:uppercase;letter-spacing:.05em;padding:6px 8px;border-bottom:1px solid var(--line)}
-td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}tr:last-child td{border-bottom:0}
-.code{font-family:var(--mono);font-size:13px;white-space:nowrap}.num{font-family:var(--mono);text-align:right;white-space:nowrap}
-.dim{color:var(--fg2)}.wrapc{word-break:break-all;font-family:var(--mono);font-size:12.5px}
-.pill{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;white-space:nowrap}
-.pill svg{width:13px;height:13px}.ok{color:var(--ok);background:rgba(52,211,153,.1)}.warn{color:var(--warn);background:rgba(251,191,36,.1)}
-.err{color:var(--err);background:rgba(248,113,113,.1)}.idle{color:var(--fg2);background:var(--muted)}
-.cls{font:600 11px var(--mono);padding:2px 6px;border-radius:4px;border:1px solid}.AUTO{color:var(--auto)}.SEMI{color:var(--semi)}.JURI{color:var(--juri)}
-.shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
-figure{margin:0;background:var(--muted);border:1px solid var(--line);border-radius:8px;overflow:hidden}
-figure img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;object-position:top}
-figcaption{padding:8px 10px;font-size:12.5px;color:var(--fg2)}figcaption b{color:var(--fg)}
-details{background:var(--card);border:1px solid var(--line);border-radius:10px;margin-bottom:16px}
-summary{cursor:pointer;padding:14px 16px;font-weight:600;list-style:none}summary::-webkit-details-marker{display:none}
-summary:before{content:"\\25B8";display:inline-block;margin-right:8px;transition:transform .2s}details[open] summary:before{transform:rotate(90deg)}
-details>div{padding:0 16px 16px;max-height:520px;overflow:auto}
-ul.files{columns:3 260px;margin:0;padding-left:18px;font-family:var(--mono);font-size:12.5px}
-.alerts li.err,.alerts li.warn,.alerts li.info{color:var(--fg);background:var(--card)}
-.empty{color:var(--fg2);font-size:14px;margin:0}footer{color:var(--fg2);font-size:12px;margin-top:24px}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.card{overflow-x:auto}.card>h2{margin-bottom:14px}
+.kpi h2{font:500 13px var(--sans);color:var(--gray-900);margin:0}.kpi .v{font:600 32px/1.1 var(--sans);letter-spacing:-.04em;margin:10px 0 4px;
+ font-variant-numeric:tabular-nums}.kpi .v .dim{font-size:18px;letter-spacing:0;color:var(--gray-700)}.kpi .s{font-size:13px;color:var(--gray-700)}
+.bar{height:4px;background:var(--gray-200);border-radius:2px;overflow:hidden;margin-top:12px}.bar i{display:block;height:100%;background:var(--gray-1000)}
+.alerts{list-style:none;margin:0 0 16px;padding:0;border:1px solid var(--alpha-400);border-radius:var(--r-lg);overflow:hidden;background:var(--bg-100)}
+.alerts li{display:flex;gap:12px;align-items:flex-start;padding:12px 16px;border-bottom:1px solid var(--alpha-400);font-size:14px}
+.alerts li:last-child{border-bottom:0}.alerts .pill{flex:none;min-width:58px;justify-content:center}
+.cls{font:500 11px var(--mono);padding:1px 6px;border-radius:4px;border:1px solid}.AUTO{color:var(--blue)}.SEMI{color:var(--teal)}.JURI{color:var(--pink)}
+.shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+figure{margin:0;border:1px solid var(--alpha-400);border-radius:var(--r-md);overflow:hidden;background:var(--bg-200);transition:border-color .15s}
+figure:hover{border-color:var(--gray-500)}figure img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;object-position:top;transition:transform .3s}
+figure:hover img{transform:scale(1.02)}figure a{display:block;overflow:hidden}
+figcaption{padding:8px 12px;font-size:12.5px;color:var(--gray-900);border-top:1px solid var(--alpha-400)}figcaption b{color:var(--gray-1000);font-weight:500}
+details{background:var(--bg-100);border:1px solid var(--alpha-400);border-radius:var(--r-lg);margin-bottom:16px;overflow:hidden}
+summary{cursor:pointer;padding:14px 20px;font-weight:500;list-style:none;display:flex;align-items:center;gap:8px;transition:background .15s}
+summary:hover{background:var(--alpha-200)}summary::-webkit-details-marker{display:none}
+summary:before{content:"";width:6px;height:6px;border-right:1.5px solid var(--gray-900);border-bottom:1.5px solid var(--gray-900);
+ transform:rotate(-45deg);transition:transform .2s;margin-right:4px}details[open] summary:before{transform:rotate(45deg)}
+details>div{border-top:1px solid var(--alpha-400);max-height:520px;overflow:auto}details>div>ul{padding:16px 20px 16px 36px}
+ul.files{columns:3 260px;margin:0;font:12.5px/1.8 var(--mono)}
+footer{color:var(--gray-700);font:12px var(--mono);margin-top:32px;padding-top:20px;border-top:1px solid var(--alpha-400)}
 """
 
 ICON = {  # inline SVG (Lucide-style), aria-hidden: the text label carries the meaning
@@ -157,14 +145,12 @@ def build(domain: str, inp: dict) -> str:
     bad = [r for r in rows if r["method"] not in ("GET", "HEAD") or not str(r["status"]).isdigit()]
 
     h = [f'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-         f"<title>Recon · {e(domain)}</title><style>{CSS}</style><body><div class=wrap>"]
-    h.append(f'<header><div><h2>Judol recon · run overview</h2><h1>{e(domain)}</h1></div><div class=meta>'
+         f"<title>Recon · {e(domain)}</title><style>{CSS}</style><body>{theme.top(domain, 'dash')}<main class=wrap>"]
+    h.append(f'<div class=head><div><div class=k>Run overview</div><h1 class=mono>{e(domain)}</h1></div><div class=meta>'
              f'<span class=chip>Category <b>{tagged("category_claim")}</b></span>'
              f'<span class=chip>Found <b>{tagged("found_at")}</b></span>'
              f'<span class=chip>Team <b>{e(str(inp.get("team")))}</b></span>'
-             f'<span class=chip>Submission <b>{e(str(inp.get("submission_id", "SUB-PENDING")))}</b></span>'
-             f'<a class=chip href="/seed/{e(domain)}" title="Needs make serve">Edit & run →</a>'
-             f'<a class=chip href="/chat/{e(domain)}" title="Needs make serve">Ask DeepSeek →</a></div></header>')
+             f'<span class=chip>Submission <b>{e(str(inp.get("submission_id", "SUB-PENDING")))}</b></span></div></div>')
 
     # KPI row
     pct = min(100, est["capped"] * 5)
@@ -229,8 +215,8 @@ def build(domain: str, inp: dict) -> str:
     h.append("</section><section class=card><h2>Exposed paths</h2><table><tr><th>Path</th><th>HTTP</th><th>Result</th></tr>")
     for r in A["paths"].get("results", []):
         k = "err" if r.get("exposure") else "idle"
-        h.append(f'<tr><td class=code>{e(r["path"])}</td><td class=num>{e(str(r.get("status")))}</td>'
-                 f'<td>{pill(k, "exposed: " + r["exposure"]) if r.get("exposure") else pill("idle", "not exposed")}</td></tr>')
+        h.append(f'<tr><td class=wrapc>{e(r["path"])}</td><td class=num>{e(str(r.get("status")))}</td>'
+                 f'<td>{pill(k, "exposed · " + r["exposure"]) if r.get("exposure") else "<span class=dim>not exposed</span>"}</td></tr>')
     h.append("</table></section></div>")
 
     if cl.get("approved") and cl.get("members"):
@@ -267,7 +253,7 @@ def build(domain: str, inp: dict) -> str:
     h.append(f"<details><summary>Evidence files · {len(files)}</summary><div><ul class=files>"
              + "".join(f'<li><a href="{e(f)}">{e(f)}</a></li>' for f in files) + "</ul></div></details>")
     h.append(f"<footer>Generated {datetime.now(timezone.utc).isoformat(timespec='seconds')} UTC · read-only harness · "
-             "GET/HEAD only · estimate is indicative, not the final score</footer></div></body></html>")
+             "GET/HEAD only · estimate is indicative, not the final score</footer></main></body></html>")
     path = out / "dashboard.html"
     path.write_text("\n".join(h), encoding="utf-8")
     return str(path)

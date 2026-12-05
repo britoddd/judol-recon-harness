@@ -35,7 +35,7 @@ button{font-family:var(--sans)}
 .badge{font:500 11px var(--mono);color:var(--gray-900);border:1px solid var(--alpha-400);border-radius:999px;padding:1px 8px;white-space:nowrap}
 .top nav{margin-left:auto;display:flex;gap:4px}
 .top nav a{color:var(--gray-900);padding:6px 10px;border-radius:var(--r-sm);transition:background .15s,color .15s}
-.top nav a:hover{color:var(--gray-1000);background:var(--gray-100)}
+.top nav a:hover,.top nav a[aria-current]{color:var(--gray-1000);background:var(--gray-100)}
 
 /* layout: files | chat | preview */
 .app{--lw:260px;--rw:560px;position:relative;flex:1;min-height:0;display:grid;grid-template-columns:var(--lw) minmax(0,1fr) 0;
@@ -229,7 +229,7 @@ button{font-family:var(--sans)}
 <header class="top">
   <div class="crumb"><a href="/" aria-label="All seeds">Judol recon</a><span class="slash" aria-hidden="true">/</span>
     <span class="seed">__SEED__</span><span class="badge">read-only</span></div>
-  <nav aria-label="Seed pages"><a href="/seed/__SEED__">Edit &amp; run</a><a href="/__SEED__/dashboard.html">Dashboard</a></nav>
+  <nav aria-label="Seed pages"><a href="/">Seeds</a><a href="/seed/__SEED__">Run</a><a href="/__SEED__/dashboard.html">Dashboard</a><a href="/chat/__SEED__" aria-current="page">DeepSeek</a></nav>
 </header>
 
 <div class="app" id="app">

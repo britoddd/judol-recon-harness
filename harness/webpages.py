@@ -1,42 +1,17 @@
 """HTML for the web UI home and per-seed run pages. Data arrives as JSON from /api; all values are inserted with
 textContent / .value, never as HTML, so evidence text cannot inject markup."""
 
-CSS = r"""
-:root{--bg:#0f172a;--card:#172033;--muted:#10192e;--fg:#e2e8f0;--fg2:#94a3b8;--line:rgba(255,255,255,.08);--accent:#059669;
---ok:#34d399;--warn:#fbbf24;--err:#f87171;--info:#60a5fa;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
---mono:ui-monospace,"Fira Code",Consolas,monospace}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 var(--sans)}
-a{color:var(--info);text-decoration:none}a:hover{text-decoration:underline}:focus-visible{outline:2px solid #fff;outline-offset:2px}
-.wrap{max-width:1200px;margin:0 auto;padding:24px 20px 48px}
-header{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;justify-content:space-between;margin-bottom:20px}
-h1{margin:0;font:600 24px var(--mono);word-break:break-all}.k{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--fg2)}
-h2{margin:0 0 12px;font-size:13px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--fg2)}
-.grid{display:grid;gap:16px}.g2{grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}.g-run{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-@media(max-width:900px){.g-run{grid-template-columns:1fr}}
-.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px;min-width:0}
-label{display:block;font-size:13px;font-weight:600;margin:14px 0 4px}label:first-of-type{margin-top:0}
-.help{font-size:12.5px;color:var(--fg2);margin:3px 0 0}
-input[type=text],input[type=email],select,textarea{width:100%;background:var(--muted);color:var(--fg);border:1px solid var(--line);
-border-radius:8px;padding:9px 11px;font:14px var(--sans)}textarea{font:13px/1.45 var(--mono);min-height:64px;resize:vertical}
-input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:0}
-.check{display:flex;gap:8px;align-items:flex-start;font-weight:400;font-size:14px}.check input{margin-top:4px}
-.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
-button{font:600 14px var(--sans);border-radius:8px;padding:9px 14px;cursor:pointer;border:1px solid var(--line);background:var(--muted);color:var(--fg)}
-button:hover{border-color:var(--fg2)}button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-button:disabled{opacity:.45;cursor:not-allowed}
-.msg{font-size:13px;margin-top:10px;min-height:1.2em}.msg.ok{color:var(--ok)}.msg.err{color:var(--err)}
-table{width:100%;border-collapse:collapse;font-size:14px}th{text-align:left;font-size:12px;color:var(--fg2);text-transform:uppercase;
-letter-spacing:.05em;padding:6px 8px;border-bottom:1px solid var(--line)}td{padding:8px;border-bottom:1px solid var(--line)}
-tr:last-child td{border-bottom:0}.mono{font-family:var(--mono);font-size:13px}
-.pill{display:inline-block;font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px}
-.pill.run{color:var(--warn);background:rgba(251,191,36,.12)}.pill.idle{color:var(--fg2);background:var(--muted)}
-.pill.done{color:var(--ok);background:rgba(52,211,153,.1)}.pill.fail{color:var(--err);background:rgba(248,113,113,.1)}
-pre#log{background:#0a1020;border:1px solid var(--line);border-radius:8px;padding:12px;font:12.5px/1.5 var(--mono);
-height:380px;overflow:auto;white-space:pre-wrap;word-break:break-all;margin:0}
-.cands{list-style:none;padding:0;margin:8px 0 0;font:13px var(--mono)}.cands li{padding:3px 0;color:var(--fg)}
-.cands li span{color:var(--fg2);font-family:var(--sans);font-size:12px}
-.links{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;margin-top:12px}
-hr{border:0;border-top:1px solid var(--line);margin:18px 0}
+from . import theme
+
+CSS = theme.CSS + r"""
+.seedrow td:first-child{font:500 14px var(--mono)}.acts{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+.acts a{text-decoration:none;font-size:13px;color:var(--gray-900);border:1px solid var(--alpha-400);border-radius:var(--r-sm);padding:3px 10px;
+ transition:background .15s,color .15s}.acts a:hover{color:var(--gray-1000);background:var(--gray-100)}
+.cmd{color:var(--gray-700);font:12px var(--mono);margin-left:8px}
+.cands{list-style:none;padding:0;margin:10px 0 0;border:1px solid var(--alpha-400);border-radius:var(--r-md)}
+.cands:empty{display:none}.cands li{padding:8px 12px;font:13px var(--mono);border-bottom:1px solid var(--alpha-400)}
+.cands li:last-child{border-bottom:0}.cands li span{color:var(--gray-700);font:12px var(--sans);margin-left:6px}
+.loghead{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}.loghead h2{margin:0}
 """
 
 JS_COMMON = r"""
@@ -49,19 +24,20 @@ function pill(st){const s=document.createElement("span");s.className="pill "+({r
 """
 
 HOME = r"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Judol recon</title><style>__CSS__</style><body><div class=wrap>
-<header><div><div class=k>Judol recon harness · read-only</div><h1>Seeds</h1></div></header>
+<title>Judol recon</title><style>__CSS__</style><body>__TOP__<main class=wrap>
+<div class=head><div><h1>Seeds</h1><p class=sub>One folder per domain. Every run is read-only: GET and HEAD to public pages, nothing submitted.</p></div></div>
 <div class="grid g2" style="margin-bottom:16px">
-<form class=card id=team><h2>Team (used for every seed)</h2>
+<form class=card id=new><h2>New run</h2><p class=help>Open the site in your own browser first: it must be live judol.</p>
+<label for=n_seed>Seed domain</label><input id=n_seed type=text placeholder="slot-example.xyz" autocomplete=off spellcheck=false>
+<p class=help>Lower case, no www, no path. A pasted URL is cleaned for you.</p>
+<div class=foot><div class=msg id=n_msg></div><button class=primary>Create &amp; open</button></div></form>
+<form class=card id=team><h2>Team</h2><p class=help>Used for every seed's claims.json and dossier.</p>
 <label for=t_team>Team name</label><input id=t_team type=text autocomplete=off>
 <label for=t_contact>Leader email (official channel)</label><input id=t_contact type=email autocomplete=off>
-<div class=btns><button class=primary>Save team</button></div><div class=msg id=t_msg></div></form>
-<form class=card id=new><h2>New run</h2>
-<label for=n_seed>Seed domain</label><input id=n_seed type=text placeholder="slot-example.xyz" autocomplete=off>
-<p class=help>Lower case, no www, no path. Open it in your own browser first: it must be live judol.</p>
-<div class=btns><button class=primary>Create & open</button></div><div class=msg id=n_msg></div></form></div>
-<section class=card><h2>All seeds</h2><table><thead><tr><th>Seed</th><th>Last run</th><th></th></tr></thead><tbody id=rows></tbody></table>
-<p class=help id=empty hidden>No seeds yet. Create one above.</p></section></div>
+<div class=foot><div class=msg id=t_msg></div><button>Save team</button></div></form></div>
+<section class="card flush"><h2>All seeds</h2><p class=help id=empty hidden style="padding-bottom:20px">No seeds yet. Create one above.</p>
+<div style="margin-top:14px;border-top:1px solid var(--alpha-400)"><table><thead><tr><th>Seed</th><th>Last run</th><th></th></tr></thead>
+<tbody id=rows></tbody></table></div></section></main>
 <script>__JS__
 api("/team").then(t=>{$("#t_team").value=t.team||"";$("#t_contact").value=t.contact||""});
 $("#team").onsubmit=async e=>{e.preventDefault();try{await api("/team",{team:$("#t_team").value,contact:$("#t_contact").value});say($("#t_msg"),"Saved.",1)}
@@ -69,48 +45,49 @@ $("#team").onsubmit=async e=>{e.preventDefault();try{await api("/team",{team:$("
 $("#new").onsubmit=async e=>{e.preventDefault();try{const j=await api("/new",{seed_domain:$("#n_seed").value});location.href="/seed/"+j.seed}
  catch(x){say($("#n_msg"),x.message)}};
 api("/seeds").then(j=>{const tb=$("#rows");$("#empty").hidden=j.seeds.length>0;
- j.seeds.forEach(s=>{const tr=document.createElement("tr");const a=document.createElement("td");a.className="mono";a.textContent=s.seed;
-  const b=document.createElement("td");b.appendChild(pill(s.state));if(s.cmd){const c=document.createElement("span");c.className="help";c.textContent=" "+s.cmd;b.appendChild(c)}
-  const l=document.createElement("td");l.style.textAlign="right";
+ j.seeds.forEach(s=>{const tr=document.createElement("tr");tr.className="seedrow";const a=document.createElement("td");a.className="mono";a.textContent=s.seed;
+  const b=document.createElement("td");b.appendChild(pill(s.state));if(s.cmd){const c=document.createElement("span");c.className="cmd";c.textContent=s.cmd;b.appendChild(c)}
+  const l=document.createElement("td"),w=document.createElement("div");w.className="acts";l.appendChild(w);
   [["Edit & run","/seed/"],["Dashboard","/"+s.seed+"/dashboard.html"],["Ask DeepSeek","/chat/"]].forEach(([t,u],i)=>{
-   const x=document.createElement("a");x.textContent=t;x.href=i==1?u:u+s.seed;if(i==1&&!s.dashboard)return;if(l.childNodes.length)l.append(" · ");l.appendChild(x)});
+   const x=document.createElement("a");x.textContent=t;x.href=i==1?u:u+s.seed;if(i==1&&!s.dashboard)return;w.appendChild(x)});
   tr.append(a,b,l);tb.appendChild(tr)})});
 </script></body></html>"""
 
 SEED = r"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Run · __SEED__</title><style>__CSS__</style><body><div class=wrap>
-<header><div><div class=k>Edit & run · read-only recon</div><h1>__SEED__</h1></div>
-<nav class=links style="margin:0"><a href="/__SEED__/dashboard.html">Dashboard</a><a href="/chat/__SEED__">Ask DeepSeek</a><a href="/">All seeds</a></nav></header>
+<title>Run · __SEED__</title><style>__CSS__</style><body>__TOP__<main class=wrap>
+<div class=head><div><div class=k>Edit &amp; run</div><h1 class=mono>__SEED__</h1>
+<p class=sub>Fields left empty are filled automatically from the evidence. Every Run button saves the form first.</p></div></div>
 <div class="grid g-run">
 <form class=card id=f><h2>Input for this seed</h2>
+<fieldset><legend>Claim</legend>
 <label for=category_claim>Category</label><select id=category_claim><option value="">Auto (keyword signals + AI must agree)</option>
 <option>judol</option><option>penipuan</option><option>ilegal_lain</option><option>tidak_yakin</option></select>
 <label for=found_at>Found at</label><input id=found_at type=text placeholder="auto: first time the harness saw it live">
 <p class=help>ISO 8601 with zone, e.g. 2026-12-05T14:20:00+07:00. Must be within 24h of submit.</p>
-<label for=submission_id>Submission ID</label><input id=submission_id type=text placeholder="SUB-PENDING">
+<label for=submission_id>Submission ID</label><input id=submission_id type=text placeholder="SUB-PENDING"></fieldset>
+<fieldset><legend>Recon hints</legend>
 <label for=deposit_path>Deposit page path</label><input id=deposit_path type=text placeholder="auto: found from the home page links">
 <label for=ad_urls>Ad URLs (one per line)</label><textarea id=ad_urls placeholder="https://l.facebook.com/l.php?u=..."></textarea>
 <p class=help>Ad links that lead to this site. Needed for ADS_REDIRECT.</p>
 <label for=candidates>Extra cluster candidates (one domain per line)</label><textarea id=candidates></textarea>
-<label for=payment_gateway>Payment gateway (only if you identified it)</label><input id=payment_gateway type=text>
+<label for=payment_gateway>Payment gateway (only if you identified it)</label><input id=payment_gateway type=text></fieldset>
+<fieldset><legend>Reports filed</legend>
 <label for=ticket_ref_ids>Abuse ticket numbers (one per line)</label><textarea id=ticket_ref_ids></textarea>
 <label for=aduan_ref_ids>Komdigi aduan numbers (one per line)</label><textarea id=aduan_ref_ids></textarea>
-<p class=help>Copy them exactly from the confirmation page. A made-up number disqualifies the team (§9.1 #5).</p>
+<p class=help>Copy them exactly from the confirmation page. A made-up number disqualifies the team (§9.1 #5).</p></fieldset>
+<fieldset><legend>Dossier</legend>
 <label for=skip_codes>Claims to drop (item codes, one per line)</label><textarea id=skip_codes placeholder="LEGAL_CLAIM"></textarea>
-<label class=check><input type=checkbox id=env_show_secrets> Show secret .env values in the PDF (handbook §12.5 vs checklist C: team decides)</label>
-<div class=btns><button class=primary>Save</button></div><div class=msg id=msg></div></form>
-<div class=grid style="align-content:start">
-<section class=card><h2>Run</h2><p class=help>Each button saves the form first. Only one run per seed at a time.</p>
-<div class=btns>
-<button type=button data-cmd=dry>Dry run (send nothing)</button>
-<button type=button class=primary data-cmd=all>Run full pipeline</button>
-<button type=button data-cmd=recon>Re-run recon</button>
-<button type=button data-cmd=dossier>Rebuild claims + dossier</button>
-<button type=button data-cmd=report>Draft abuse reports</button></div>
+<label class=check style="margin-top:14px"><input type=checkbox id=env_show_secrets> Show secret .env values in the PDF (handbook §12.5 vs checklist C: team decides)</label></fieldset>
+<div class=foot><div class=msg id=msg></div><button class=primary>Save</button></div></form>
+<div class="grid side">
+<section class=card><h2>Run</h2><p class=help>One run per seed at a time.</p>
+<div class="btns mt"><button type=button class=primary data-cmd=all>Run full pipeline</button>
+<button type=button data-cmd=recon>Re-run recon</button><button type=button data-cmd=dossier>Rebuild claims + dossier</button>
+<button type=button data-cmd=report>Draft abuse reports</button><button type=button data-cmd=dry>Dry run</button></div>
 <hr><h2>Cluster candidates</h2><p class=help id=c_help>None waiting.</p><ul class=cands id=cands></ul>
-<div class=btns><button type=button id=approve data-cmd=cluster disabled>Approve & validate these</button></div>
-<hr><h2>Outputs</h2><div class=links id=outs></div></section>
-<section class=card><h2>Live log <span id=state></span></h2><pre id=log aria-live=polite>No run yet.</pre></section></div></div></div>
+<div class="btns mt"><button type=button id=approve data-cmd=cluster disabled>Approve &amp; validate these</button></div>
+<hr><h2>Outputs</h2><div class="links mt" id=outs style="margin-top:12px"></div></section>
+<section class=card><div class=loghead><h2>Live log</h2><span id=state></span></div><pre id=log aria-live=polite>No run yet.</pre></section></div></div></main>
 <script>__JS__
 const SEED="__SEED__",F=["category_claim","found_at","submission_id","deposit_path","ad_urls","candidates","payment_gateway",
  "ticket_ref_ids","aduan_ref_ids","skip_codes"];
@@ -127,11 +104,13 @@ let timer;async function poll(){clearTimeout(timer);let s;try{s=await api("/"+SE
  const c=$("#cands");c.replaceChildren();s.candidates.forEach(x=>{const li=document.createElement("li");li.textContent=x.domain+" ";
   const sp=document.createElement("span");sp.textContent="via "+x.via.join(", ");li.appendChild(sp);c.appendChild(li)});
  $("#c_help").textContent=s.candidates.length?"Found from public signals and NOT fetched yet. Approving fetches each one read-only to compare signals.":"None waiting.";
- const o=$("#outs");o.replaceChildren();s.outputs.forEach(p=>{const a=document.createElement("a");a.href="/"+SEED+"/"+p;a.textContent=p;o.appendChild(a)});
+ const o=$("#outs");o.replaceChildren();if(!s.outputs.length)o.innerHTML='<p class=empty>Nothing built yet.</p>';s.outputs.forEach(p=>{const a=document.createElement("a");a.href="/"+SEED+"/"+p;a.textContent=p;o.appendChild(a)});
  timer=setTimeout(poll,s.state=="running"?1500:8000)}
 poll();
 </script></body></html>"""
 
 
 def render(tpl: str, seed: str = "") -> str:
-    return tpl.replace("__CSS__", CSS).replace("__JS__", JS_COMMON).replace("__SEED__", seed)
+    here = "run" if seed else "home"
+    return (tpl.replace("__CSS__", CSS).replace("__JS__", JS_COMMON).replace("__TOP__", theme.top(seed, here))
+            .replace("__SEED__", seed))
