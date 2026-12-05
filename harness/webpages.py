@@ -4,6 +4,16 @@ textContent / .value, never as HTML, so evidence text cannot inject markup."""
 from . import theme
 
 CSS = theme.CSS + r"""
+#o_msgs{max-height:min(460px,55vh);overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:8px;margin:8px 0}
+.om{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.55;padding:8px 12px;border-radius:10px;max-width:92%}
+.om.u{align-self:flex-end;background:var(--gray-100);border:1px solid var(--alpha-400)}.om.a{align-self:flex-start}
+.om.n{align-self:center;font-size:12px;color:var(--gray-700);padding:2px 8px}
+.om.r{align-self:flex-start;font:12px var(--mono);color:var(--gray-900);padding:4px 10px;border-left:2px solid var(--green-900,#62c073)}.om.r.bad{border-color:var(--red-900,#ff6166)}
+.ocard{border:1px solid var(--alpha-400);border-radius:8px;padding:8px 10px;margin:6px 0;white-space:normal;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ocard b{font:500 13px var(--mono)}.ocard .why{flex:1 1 200px;color:var(--gray-900);font-size:13px}.ocard .done{font-size:12px;color:var(--gray-700)}
+.ocard.q{display:block}.ocard.q .opts{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.ocard .likely{font-size:11px;color:var(--blue-900,#52a8ff);margin-left:4px}
+#o_stop[hidden]{display:none}.om.r{border-radius:0}
+.ochat{display:flex;gap:8px;align-items:flex-end}.ochat textarea{flex:1;resize:vertical;min-height:44px}
 #pend,#sh_pend{max-height:min(420px,50vh);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}/* long approval queue scrolls */
 .seedrow td:first-child{font:500 14px var(--mono)}.acts{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
 .acts a{text-decoration:none;font-size:13px;color:var(--gray-900);border:1px solid var(--alpha-400);border-radius:var(--r-sm);padding:3px 10px;
@@ -92,6 +102,13 @@ HOME = r"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="view
 <label for=t_team>Team name</label><input id=t_team type=text autocomplete=off>
 <label for=t_contact>Leader email (official channel)</label><input id=t_contact type=email autocomplete=off>
 <div class=foot><div class=msg id=t_msg></div><button>Save team</button></div></form></div>
+<section class=card id=orch style="margin-bottom:16px"><div class=loghead><h2>Orchestrator · DeepSeek</h2>
+<button type=button id=o_new>New chat</button></div>
+<p class=help>Sees every seed, the score guide and the team sheet, and suggests what to do next. Runs and triage start only when you click Run.</p>
+<div id=o_msgs aria-live=polite></div><div class=msg id=o_st></div>
+<form id=o_f class=ochat><label for=o_q style="position:absolute;left:-9999px">Message to the orchestrator</label>
+<textarea id=o_q rows=2 placeholder="e.g. Which seeds should we finish first?"></textarea>
+<button class=primary id=o_send>Send</button><button type=button id=o_stop hidden>Stop</button></form></section>
 <section class=card id=auto style="margin-bottom:16px"><div class=loghead><h2>Auto-run all sheet domains</h2>
 <label class=autosw><input type=checkbox id=a_on><span class=sw aria-hidden=true></span><span id=a_lbl>Off</span></label></div>
 <p class=help>Runs the full read-only pipeline (recon, DeepSeek, claims.json, dossier, draft reports) on every domain in the team
@@ -118,6 +135,53 @@ in the team sheet. Nothing is written until you approve it.</p><div id=pend></di
 <div class=scroll><table><thead><tr><th>Domain</th><th>Status</th><th>Checked by</th><th>Notes</th><th></th></tr></thead><tbody id=sh_rows></tbody></table></div></section></main>
 <script>__JS__
 api("/team").then(t=>{$("#t_team").value=t.team||"";$("#t_contact").value=t.contact||""});
+/* Orchestrator: one DeepSeek chat over all seeds (server-side turns, like the seed chat). Action blocks become cards:
+   Run/Skip for run and triage, option buttons for questions. Block index k matches turns.actions() on the server. */
+{const O="/_orchestrator",box=$("#o_msgs"),q=$("#o_q"),ACT=/```action[^\n]*\n([\s\S]*?)```/g;let sid,busy=false;
+ const fresh=()=>{sid="orch-"+Date.now().toString(36);try{localStorage.setItem("orch-sid",sid)}catch(e){}};
+ try{sid=localStorage.getItem("orch-sid")}catch(e){}if(!sid)fresh();
+ const st=(t,ok)=>t?say($("#o_st"),t,ok):($("#o_st").textContent="");
+ const setBusy=b=>{busy=b;$("#o_send").disabled=b;$("#o_stop").hidden=!b};
+ const lab=a=>a.action==="run"?a.seed+": harness "+a.cmd:a.action==="read"?"read "+a.seed+"/"+a.path:
+  "triage "+(a.sheet?"team sheet":(a.seeds||[]).join(", "));
+ async function send(text){if(busy||!text.trim())return;try{await api(O+"/turn",{sid,op:"ask",text});q.value="";follow()}catch(x){st(x.message)}}
+ function blocks(m,i,last){const out=[];let pos=0,k=0,mm;ACT.lastIndex=0;const s=m.content||"";
+  while((mm=ACT.exec(s))){const t=s.slice(pos,mm.index).trim();if(t)out.push(el("div","",t));pos=ACT.lastIndex;const kk=k++;let a=null;
+   try{a=JSON.parse(mm[1])}catch(e){}if(!a||typeof a!=="object")continue;
+   if(a.action==="ask"){const c=el("div","ocard q");(a.questions||[]).slice(0,4).forEach((x,qi,all)=>{c.appendChild(el("div","",x.q));
+     const o=el("div","opts");(x.options||[]).slice(0,4).forEach((v,oi)=>{const b=el("button","",String(v));b.type="button";b.disabled=!last;
+      if(x.predict===oi)b.appendChild(el("span","likely","likely"));
+      b.onclick=()=>all.length===1?send(String(v)):(q.value+=(q.value?"\n":"")+x.q+" → "+v,q.focus());o.appendChild(b)});c.appendChild(o)});
+    out.push(c);continue}
+   const c=el("div","ocard");c.append(el("b","",lab(a)),el("span","why",a.why||""));const d=(m.done||{})[kk];
+   if(d)c.appendChild(el("span","done",d==="skip"?"skipped":"ran"));
+   else if(a.action!=="read")["run","skip"].forEach(op=>{const b=el("button",op==="run"?"primary":"",op==="run"?"Run":"Skip");b.type="button";
+    b.onclick=async()=>{if(busy)return;try{await api(O+"/turn",{sid,op,idx:i,k:kk,auto:false});op==="run"?follow():load(false)}catch(x){st(x.message)}};c.appendChild(b)});
+   out.push(c)}
+  const t=s.slice(pos).trim();if(t)out.push(el("div","",t));return out}
+ function render(msgs){box.replaceChildren();const lastA=msgs.map(m=>m.role).lastIndexOf("assistant");
+  if(!msgs.length)box.appendChild(el("div","om n","Ask what to work on next. DeepSeek sees every seed's estimate, todo items and the team sheet."));
+  msgs.forEach((m,i)=>{if(m.ui==="note")return box.appendChild(el("div","om n",m.content));
+   if(m.ui==="run")return box.appendChild(el("div","om r"+(m.ok?"":" bad"),(m.ok?"✓ ":"✗ ")+(m.label||"")+(m.ok?"":" · "+(m.tail||""))));
+   if(m.role==="user")return box.appendChild(el("div","om u",m.content));
+   const b=el("div","om a");b.append(...blocks(m,i,i===lastA&&i===msgs.length-1));box.appendChild(b)});
+  box.scrollTop=box.scrollHeight}
+ async function load(go=true){let j={messages:[]};try{j=await api(O+"/sessions",{op:"load",id:sid})}catch(e){}
+  render(j.messages||[]);if(go&&j.running)follow()}
+ async function follow(){if(busy)return;setBusy(true);st("DeepSeek is working…",1);let live=null,err="";
+  try{const r=await fetch("/api"+O+"/turn?sid="+encodeURIComponent(sid)),rd=r.body.getReader(),dec=new TextDecoder();let buf="";
+   for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let n;
+    while((n=buf.indexOf("\n"))>=0){const ev=JSON.parse(buf.slice(0,n));buf=buf.slice(n+1);
+     if(ev.t==="delta"){if(!live){live=el("div","om a");box.appendChild(live)}live.textContent+=ev.d;box.scrollTop=box.scrollHeight}
+     else if(ev.t==="msg"){live=null;await load(false)}
+     else if(ev.t==="wait")st("Rate limit: waiting "+ev.seconds+" s…",1);
+     else if(ev.t==="error")st(err=ev.error)}}
+   if(!err)st("")}catch(x){st(x.message)}finally{setBusy(false);await load(false)}}
+ $("#o_f").onsubmit=e=>{e.preventDefault();send(q.value)};
+ q.onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send(q.value)}};
+ $("#o_stop").onclick=()=>api(O+"/turn",{sid,op:"stop"}).catch(x=>st(x.message));
+ $("#o_new").onclick=()=>{if(busy)return;fresh();st("");load()};
+ load()}
 $("#team").onsubmit=async e=>{e.preventDefault();try{await api("/team",{team:$("#t_team").value,contact:$("#t_contact").value});say($("#t_msg"),"Saved.",1)}
  catch(x){say($("#t_msg"),x.message)}};
 $("#new").onsubmit=async e=>{e.preventDefault();try{const j=await api("/new",{seed_domain:$("#n_seed").value});location.href="/seed/"+j.seed}
