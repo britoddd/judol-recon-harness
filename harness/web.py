@@ -269,7 +269,7 @@ def status(seed: str) -> dict:
     cands = [] if cl.get("approved") else [{"domain": d, "via": v} for d, v in (cl.get("candidates") or {}).items()]
     outs = [f for f in ("dashboard.html", "claims.json", "dossier.pdf", "requests.log") if (base / f).exists()]
     outs += [f"reports/{p.name}" for p in sorted((base / "reports").glob("*.txt"))] if (base / "reports").is_dir() else []
-    return {**state(seed), "log": "\n".join(log.splitlines()[-400:]), "candidates": cands, "outputs": outs}
+    return {**state(seed), "log": "\n".join(log.splitlines()[-400:]), "candidates": cands, "outputs": outs, **seed_score(seed)}
 
 
 def sheet_state(seed=None) -> dict:

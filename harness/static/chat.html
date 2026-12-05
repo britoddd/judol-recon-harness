@@ -33,6 +33,7 @@ button{font-family:var(--sans)}
 .crumb .slash{color:var(--gray-500);font-size:20px;font-weight:200}
 .crumb .seed{font:500 14px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .badge{font:500 11px var(--mono);color:var(--gray-900);border:1px solid var(--alpha-400);border-radius:999px;padding:1px 8px;white-space:nowrap}
+.badge.est{flex:none;color:var(--gray-1000);border-color:var(--gray-500);transition:background .15s}.badge.est:hover{background:var(--gray-100)}.badge.est[hidden]{display:none}
 .top nav{margin-left:auto;display:flex;gap:4px;flex:none}
 .top nav a{color:var(--gray-900);padding:6px 10px;border-radius:var(--r-sm);transition:background .15s,color .15s}
 .top nav a:hover,.top nav a[aria-current]{color:var(--gray-1000);background:var(--gray-100)}
@@ -244,23 +245,25 @@ body:not(.nerd) .stats,body:not(.nerd) .totals,body:not(.nerd) .think .tm{displa
 
 /* narrow: sidebar becomes a drawer (Files button), header and composer tighten, chips scroll sideways */
 .files-btn{display:none}
+.crumb:has(#est:not([hidden])){min-width:110px}
+@media(max-width:720px){.crumb>a:not(.est),.crumb .slash{display:none}}
 @media(max-width:720px){.app,.app.open{grid-template-columns:minmax(0,1fr)}#rs-l{display:none}
   .files{position:fixed;inset:56px auto 0 0;width:min(300px,88vw);z-index:4;background:var(--bg-100);border-right:1px solid var(--alpha-400);
     transform:translateX(-100%);transition:transform .25s var(--ease)}
   .app.files-open .files{transform:none;box-shadow:12px 0 40px rgba(0,0,0,.6)}
   .files-btn{display:inline-flex}
-  .top{gap:8px;padding:0 10px}.top nav a,.top nav button{padding:6px 7px}.badge{display:none}
+  .top{gap:8px;padding:0 10px}.top nav a,.top nav button{padding:6px 7px}.badge:not(.est){display:none}
   .chips{flex-wrap:nowrap;overflow-x:auto;padding:0 12px 10px}.chip{flex:none;white-space:nowrap}
   .composer{padding:0 12px 12px}#log{padding:20px 12px 32px}
   .hint>span:first-child{display:none}}
-@media(max-width:480px){.crumb>a,.crumb .slash,#nerd{display:none}.auto{font-size:0;gap:0}#stop{padding:0 8px}}
+@media(max-width:480px){.crumb>a:not(.est),.crumb .slash,#nerd,.top nav a[href$="dashboard.html"]{display:none}.auto{font-size:0;gap:0}#stop{padding:0 8px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
 <body>
 <header class="top">
   <div class="crumb"><a href="/" aria-label="All seeds">Judol recon</a><span class="slash" aria-hidden="true">/</span>
-    <span class="seed">__SEED__</span><span class="badge">read-only</span></div>
+    <span class="seed">__SEED__</span><a class="badge est" id="est" href="/__SEED__/dashboard.html" hidden></a><span class="badge">read-only</span></div>
   <nav aria-label="Seed pages"><button class="nerd-btn files-btn" id="files-btn" type="button" aria-expanded="false" aria-controls="sidebar">Files</button><a href="/seed/__SEED__">Run</a><a href="/__SEED__/dashboard.html">Dashboard</a><a href="/chat/__SEED__" aria-current="page">DeepSeek</a><button class="nerd-btn" id="nerd" type="button" aria-pressed="false" title="Show token speed, token counts and timers"><span class="dot" aria-hidden="true"></span>Stats</button></nav>
 </header>
 
@@ -397,7 +400,10 @@ async function copyClaims(b){const t=await (await fetch("/"+SEED+"/claims.json",
  const h=b.innerHTML;b.innerHTML=svg("check")+(b.querySelector(".lbl")?'<span class="lbl">Copied</span>':"");b.classList.add("done");
  setTimeout(()=>{b.innerHTML=h;b.classList.remove("done")},1500)}
 const ORDER=["Stage artifacts","Report drafts","Raw responses","Screenshots"],gi=g=>{const i=ORDER.indexOf(g);return i<0?ORDER.length:i};
-const loadFiles=()=>fetch(API+"/files").then(r=>r.json()).then(j=>{FILES=j.files.sort((a,b)=>gi(group(a.path))-gi(group(b.path))||group(a.path).localeCompare(group(b.path))||a.path.localeCompare(b.path));renderFiles()});
+const loadFiles=()=>fetch(API+"/files").then(r=>r.json()).then(j=>{FILES=j.files.sort((a,b)=>gi(group(a.path))-gi(group(b.path))||group(a.path).localeCompare(group(b.path))||a.path.localeCompare(b.path));renderFiles();loadEst()});
+/* score estimate from the built claims.json (same rules as the Seeds page and dashboard); refreshed whenever files change */
+const loadEst=()=>fetch(API+"/status").then(r=>r.json()).then(s=>{const e=$("#est");e.hidden=s.estimate==null;if(s.estimate==null)return;
+ e.textContent="Est. "+s.estimate+"/20";e.title="Indicative score estimate from claims.json (not final): "+(s.codes.join(", ")||"no claims")+". Opens the dashboard."}).catch(()=>{});
 loadFiles();
 $("#filter").oninput=renderFiles;
 
