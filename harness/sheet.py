@@ -1,5 +1,6 @@
 """Team progress sheet (Google Sheets through the scraper's Apps Script web app + tools/Code.gs).
-Reading is free. Every write is a proposal with old -> new values that a human approves (web UI or a chat card);
+Reading is free. Every write is a proposal with old -> new values that a human approves (web UI or a chat card),
+except the Seeds-page auto-run, which claims a row and writes flagged results directly (see autorun.py);
 the web app refuses a write if a teammate changed one of those cells in the meantime.
 This talks only to the team's own sheet, never to a target."""
 import json
