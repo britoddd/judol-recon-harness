@@ -1,8 +1,11 @@
 """Auto-run: work through every domain on the team sheet with the full read-only pipeline (`harness all`), one at a
 time, until all are done. Toggled from the Seeds page; the setting survives a restart of `make serve`.
 
-Same rules as a manual run: GET/HEAD only, cluster candidates are NOT fetched (no --approve), abuse reports are drafts,
-and nothing is written to the team sheet. A domain counts as done when it has claims.json and DeepSeek's classify
+Same rules as a manual run: GET/HEAD only, cluster candidates are NOT fetched (no --approve), abuse reports are drafts.
+Team sheet (team decision, the one exception to the approval gate): before a domain, auto-run claims its row by
+putting "<TEAM_MEMBER> (auto)" in Checked by (rows a teammate already claimed are skipped, so two agents never do the
+same domain); afterwards it writes the evidence-backed fields directly and adds a "⚑ AUTO: perlu dicek ulang" note so
+a human re-verifies. A conflicting teammate edit is never overwritten: that change goes to the approval queue. A domain counts as done when it has claims.json and DeepSeek's classify
 stage did not fail; a failed domain is retried up to MAX_TRIES times, then left for a human.
 """
 import json
@@ -27,7 +30,7 @@ def load() -> dict:
         s = json.loads(STATE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         s = {}
-    return {"enabled": False, "current": None, "tries": {}, "given_up": {}, "total": 0, "remaining": 0,
+    return {"enabled": False, "current": None, "tries": {}, "given_up": {}, "skipped": {}, "synced": [], "total": 0, "remaining": 0,
             "message": "", "updated": None, **s}
 
 
@@ -49,7 +52,7 @@ def update(**kw) -> dict:
 
 def set_enabled(on: bool) -> dict:
     """Switching on starts fresh retry counts, so domains that failed before get another chance."""
-    s = update(enabled=bool(on), **({"tries": {}, "given_up": {}, "message": "Starting…"} if on else
+    s = update(enabled=bool(on), **({"tries": {}, "given_up": {}, "skipped": {}, "message": "Starting…"} if on else
                                     {"message": "Stopping after the current domain." if load()["current"] else "Off."}))
     _wake.set()
     return s
@@ -61,18 +64,76 @@ def is_done(seed: str) -> bool:
     return "error" not in (vault.load(seed, "classify", {}) or {})
 
 
+AUTO_TAG = f"{sheet.ME} (auto)"         # "Checked by" while auto-run owns a row: teammates' runs skip it
+FLAG = "⚑ AUTO: perlu dicek ulang"      # Notes marker: written by auto-run, a human still has to re-verify
+
+
+def ours(row: dict) -> bool:
+    """A row auto-run may take: nobody on it yet, or already ours (by hand or by a previous auto-run)."""
+    return str(row.get("Checked by", "")).strip() in ("", sheet.ME, AUTO_TAG)
+
+
 def domains(rows: list[dict]) -> list[str]:
-    """Every valid domain on the sheet, normalised and de-duplicated, in sheet order."""
+    """Every valid domain on the sheet that no teammate has claimed, normalised and de-duplicated, in sheet order."""
     out, seen = [], set()
     for r in rows:
         try:
             d = normalize_domain(str(r.get("Domain", "")))
         except ValueError:
             continue
-        if d not in seen:
+        if d not in seen and ours(r):
             seen.add(d)
             out.append(d)
     return out
+
+
+def flag_note(old: str, text: str) -> str:
+    """Notes with the auto-run flag: earlier auto-run segments are replaced, human text is kept."""
+    keep = [s for s in str(old or "").split(" | ") if s.strip() and not s.strip().startswith("⚑ AUTO")]
+    return " | ".join(keep + [f"{FLAG} ({utcnow()[:10]}): {text}"])
+
+
+def claim(d: str) -> str | None:
+    """Put AUTO_TAG in "Checked by" before working on d, so teammates' agents leave it alone. The sheet refuses the
+    write if a teammate claimed the row a moment ago (expected old value ""). Returns None when d is ours."""
+    cur = sheet.row(d, fresh=True)
+    if cur is None:
+        return "no longer in the team sheet"
+    cb = str(cur.get("Checked by", "")).strip()
+    if cb in (sheet.ME, AUTO_TAG):
+        return None
+    if cb:
+        return f"claimed by {cb}"
+    try:
+        sheet.write(d, [{"col": "Checked by", "old": "", "new": AUTO_TAG}], False)
+    except RuntimeError as e:
+        return f"could not claim the row: {str(e)[:150]}"
+    return None
+
+
+def record(d: str, ok: bool, why: str = "") -> str:
+    """Write the evidence-backed fields straight to the sheet, flagged for a human to re-verify. If a teammate changed
+    the row meanwhile, the sheet refuses (conflict) and the change goes to the approval queue instead."""
+    from . import claims as C
+    cur = sheet.row(d, fresh=True) or {}
+    if ok:
+        f = sheet.suggest(d)
+        A = C.gather(d)
+        cl = C.derive(A, C.resolve({"seed_domain": d}, A))
+        text = f"{len(cl)} klaim, est {C.estimate(cl)['capped']}/20; dossier + chat ringkasan di harness"
+    else:
+        f, text = {}, f"auto-run gagal ({why or 'tidak lengkap'}); perlu dikerjakan manusia"
+    f.pop("Checked by", None)  # the claim already says who; a human's own name is never replaced
+    f["Notes"] = flag_note(cur.get("Notes", ""), text)
+    ch, exists = sheet.changes(d, f)
+    if not ch:
+        return "sheet already up to date"
+    try:
+        sheet.write(d, ch, not exists)
+        return "written to sheet (flagged for re-check)"
+    except RuntimeError as e:
+        sheet.propose(d, f, "auto-run", f"automatic write refused ({str(e)[:120]}); please review")
+        return "conflict: queued for approval"
 
 
 def queue(all_domains: list[str], done, given_up: dict) -> list[str]:
@@ -142,7 +203,9 @@ def loop(start_run, state, stop_run):
             update(message=f"Team sheet unreadable: {str(e)[:200]}. Retrying in a minute.")
             _sleep(60)
             continue
-        todo = queue(all_d, is_done, s["given_up"])
+        if backfill(all_d, s):
+            continue
+        todo = queue(all_d, is_done, {**s["given_up"], **s["skipped"]})
         if not todo:
             update(total=len(all_d), remaining=0, current=None,
                    message=f"All {len(all_d)} sheet domains are done"
@@ -154,6 +217,12 @@ def loop(start_run, state, stop_run):
         if state(d)["state"] == "running":  # someone started it by hand: let that finish
             update(message=f"{d} is running manually; waiting for it.")
             _sleep(15)
+            continue
+        if why := claim(d):  # a teammate got there first (or the sheet refused): leave the row to them
+            with _lock:
+                s = load()
+                s["skipped"][d] = why
+                _save(s)
             continue
         update(total=len(all_d), remaining=len(todo), current=d, current_started=utcnow(),
                message=f"Running {d} ({len(all_d) - len(todo) + 1} of {len(all_d)}).")
@@ -170,7 +239,11 @@ def loop(start_run, state, stop_run):
             s["last"] = {"domain": d, "result": result if result != "done" or is_done(d) else "incomplete",
                          "at": utcnow()}
             _save(s)
-        if finished:  # once per domain, after its last attempt: a DeepSeek chat summarising what was done
+        if finished:  # once per domain, after its last attempt: sheet row, then a DeepSeek summary chat
+            try:
+                sheet_note = record(d, is_done(d), result)
+            except Exception as e:  # a sheet problem must not stop the queue
+                sheet_note = f"sheet write failed: {type(e).__name__}: {str(e)[:150]}"
             update(message=f"DeepSeek is writing the summary chat for {d}.")
             try:
                 note = summarize(d)
@@ -178,9 +251,34 @@ def loop(start_run, state, stop_run):
                 note = f"failed: {type(e).__name__}: {str(e)[:150]}"
             with _lock:
                 s = load()
-                s.setdefault("last", {})["summary"] = note
+                s.setdefault("last", {}).update(summary=note, sheet=sheet_note)
+                s["synced"] = sorted(set(s["synced"]) | {d})
                 _save(s)
         update(current=None)
+
+
+def auto_made(d: str) -> bool:
+    """Evidence produced by an automated run (this auto-run, or the earlier overnight batch), not by a person."""
+    return (vault.load(d, "last_run", {}) or {}).get("trigger") == "auto" or (vault.OUT / d / "overnight-run.log").exists()
+
+
+def backfill(all_d: list[str], s: dict) -> bool:
+    """Domains finished by an automated run before sheet writing existed: claim + write their row once.
+    Returns True when it handled one (the loop then starts over)."""
+    d = next((x for x in all_d if x not in s["synced"] and is_done(x) and auto_made(x)), None)
+    if d is None:
+        return False
+    update(message=f"Writing earlier result of {d} to the team sheet.")
+    try:
+        note = f"skipped: {why}" if (why := claim(d)) else record(d, True)
+    except Exception as e:
+        note = f"sheet write failed: {type(e).__name__}: {str(e)[:150]}"
+    with _lock:
+        s = load()
+        s["synced"] = sorted(set(s["synced"]) | {d})
+        s["last"] = {"domain": d, "result": "done (earlier run)", "at": utcnow(), "sheet": note}
+        _save(s)
+    return True
 
 
 def start(start_run, state, stop_run):

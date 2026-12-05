@@ -286,7 +286,11 @@ Stop and ask the user before any of these:
 - Fetch a target that is not the seed and is not a validated cluster candidate.
 - Any action in the Hard limits list (do not ask; refuse and explain).
 - Write to the team progress sheet (`harness/sheet.py`). The agent and the harness only propose; a human approves
-  each old -> new change. Auto mode queues sheet edits, it never writes them. The sheet is not a target.
+  each old -> new change. Chat Auto mode queues sheet edits, it never writes them. The sheet is not a target.
+  Exception (team decision): the Seeds-page auto-run claims a row first ("<TEAM_MEMBER> (auto)" in Checked by, only if
+  empty; rows a teammate claimed are skipped), then writes its evidence-backed fields directly with a
+  "⚑ AUTO: perlu dicek ulang" note for a human to re-verify. A teammate's newer edit is never overwritten (conflict ->
+  approval queue). A human replaces "(auto)" with their own name once they have re-checked the row.
 
 ---
 

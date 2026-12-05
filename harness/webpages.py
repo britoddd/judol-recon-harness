@@ -72,8 +72,9 @@ HOME = r"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="view
 <section class=card id=auto style="margin-bottom:16px"><div class=loghead><h2>Auto-run all sheet domains</h2>
 <label class=autosw><input type=checkbox id=a_on><span class=sw aria-hidden=true></span><span id=a_lbl>Off</span></label></div>
 <p class=help>Runs the full read-only pipeline (recon, DeepSeek, claims.json, dossier, draft reports) on every domain in the team
-sheet, one at a time, until all are done. It keeps going with this tab closed. Cluster candidates and team-sheet changes still
-wait for your approval. Check the results before you submit.</p>
+sheet, one at a time, until all are done. It keeps going with this tab closed. It claims each row first (Checked by: your
+name + "(auto)") so teammates' agents skip it, writes the results to the sheet flagged "⚑ AUTO: perlu dicek ulang", and opens a
+DeepSeek summary chat per domain. Cluster candidates still wait for your approval. Re-check flagged rows before you submit.</p>
 <p id=a_st style="margin:10px 0 0;font-size:13px"></p><div class=counts id=a_counts></div><div class=msg id=a_msg></div></section>
 <section class="card flush"><h2>All seeds</h2><p class=help id=empty hidden style="padding-bottom:20px">No seeds yet. Create one above.</p>
 <div style="margin-top:14px;border-top:1px solid var(--alpha-400)"><table><thead><tr><th>Seed</th><th>Last run</th><th></th></tr></thead>
@@ -114,7 +115,9 @@ async function loadAuto(){let j;try{j=await api("/autorun")}catch(x){return}cons
  const c=$("#a_counts");c.replaceChildren();if(j.total)c.appendChild(el("span","pill idle","done · "+(j.total-j.remaining)+" of "+j.total));
  if(j.current)c.appendChild(el("span","pill run",j.current));const g=Object.keys(j.given_up||{});
  if(g.length){const p=el("span","pill fail","gave up · "+g.length);p.title=g.map(d=>d+": "+j.given_up[d]).join("\n");c.appendChild(p)}
- if(j.last)c.appendChild(el("span","pill idle","last: "+j.last.domain+" · "+j.last.result))}
+ const sk=Object.keys(j.skipped||{});if(sk.length){const p=el("span","pill idle","skipped (teammate) · "+sk.length);p.title=sk.map(d=>d+": "+j.skipped[d]).join("
+");c.appendChild(p)}
+ if(j.last)c.appendChild(el("span","pill idle","last: "+j.last.domain+" · "+j.last.result+(j.last.sheet?" · "+j.last.sheet:"")))}
 $("#a_on").onchange=async e=>{say($("#a_msg"),"",1);try{await api("/autorun",{enabled:e.target.checked})}catch(x){say($("#a_msg"),x.message);
  e.target.checked=!e.target.checked}loadAuto()};
 loadAuto();setInterval(loadAuto,5000);
