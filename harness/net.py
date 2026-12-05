@@ -8,8 +8,14 @@ from pathlib import Path
 
 import httpx
 
-# Still clearly identifies the harness; the Mozilla/compatible prefix keeps naive "non-browser" filters from 403/429-ing it.
-UA = "Mozilla/5.0 (compatible; Hackathon303-JudolRecon/1.0; read-only OSINT research; IMPHNEN Hackathon 303)"
+# Default: a User-Agent that names the harness (CLAUDE.md §5).
+UA_IDENTIFIED = "Mozilla/5.0 (compatible; Hackathon303-JudolRecon/1.0; read-only OSINT research; IMPHNEN Hackathon 303)"
+# Opt-in (HARNESS_UA=browser): what a normal Chrome visitor sends. For sites that block identified research clients
+# (shown by a 429-vs-200 test). Still GET/HEAD only; the mode is logged on every request and stated in the dossier.
+UA_BROWSER = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+              "Chrome/131.0.0.0 Safari/537.36")
+UA_MODE = "browser" if os.environ.get("HARNESS_UA", "").strip().lower() == "browser" else "identified"
+UA = UA_BROWSER if UA_MODE == "browser" else UA_IDENTIFIED
 DELAY = float(os.environ.get("HARNESS_DELAY", "1.5"))  # seconds between requests to the same host
 RETRIES_429 = 3
 ALLOWED = ("GET", "HEAD")
@@ -54,7 +60,7 @@ class Net:
 
     def log(self, method, url, status):
         with open(self.log_path, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"t": utcnow(), "method": method, "url": url, "status": status}) + "\n")
+            f.write(json.dumps({"t": utcnow(), "method": method, "url": url, "status": status, "ua": UA_MODE}) + "\n")
 
     def request(self, method: str, url: str, max_bytes: int = 3_000_000, **kw) -> Resp | None:
         if method not in ALLOWED:
@@ -62,15 +68,16 @@ class Net:
         if self.dry_run:
             print(f"[dry-run] {method} {url}")
             return None
-        host = httpx.URL(url).host
-        tries = 0 if host in self._limited else RETRIES_429  # host already refused after retries: one try per URL, no retry storm
+        host, retry = httpx.URL(url).host, kw.pop("retry", True)
+        tries = 0 if host in self._limited or not retry else RETRIES_429  # host already refused after retries: one try per URL, no retry storm
         for attempt in range(tries + 1):
             self._pace(url)
             r = self._send(method, url, max_bytes, **kw)
             if r is None or r.status != 429:
                 return r
             if attempt == tries:
-                self._limited.add(host)
+                if retry:
+                    self._limited.add(host)
                 return r
             ra = r.headers.get("retry-after", "")
             wait = min(int(ra), 60) if ra.isdigit() else (5, 15, 30)[attempt]

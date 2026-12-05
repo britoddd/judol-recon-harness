@@ -279,7 +279,8 @@ def story(domain, A, inp, claims, cj, pages, sink):
                     "pembayaran, " f"{len(cls.get('rejected', {}).get('keywords', []))} kata kunci). AI tidak menentukan skor."))
     st.append(kv([("Alat", ", ".join(cj["tools_used"])), ("AI", ", ".join(cj["ai_used"]) or "tidak dipakai"),
                   ("Batas", "GET/HEAD saja; tanpa fuzzing, brute-force, eksploit, login, atau pengiriman form."),
-                  ("Log permintaan", "requests.log di vault mencatat metode, URL, dan status setiap permintaan.")]))
+                  ("User-Agent", ua_note(A["liveness"])),
+                  ("Log permintaan", "requests.log di vault mencatat metode, URL, status, dan mode User-Agent setiap permintaan.")]))
     st.append(P(f"{inp.get('team')} | {inp.get('contact')}", "small"))
     return st
 
@@ -294,6 +295,17 @@ def deep_note(domain, r, show_secrets=False):
     if k:
         return f"Terekspos ({k}). {r.get('quote', '')[:150]}"
     return (r.get("quote") or "Tidak terbuka, tidak diklaim.")[:200]
+
+
+def ua_note(live: dict) -> str:
+    """Methodology line: which User-Agent the harness used and, in browser mode, the proof of why."""
+    ua = live.get("user_agent") or "-"
+    if live.get("ua_mode") != "browser":
+        return f"Mengidentifikasi harness: {ua}"
+    chk = live.get("ua_check") or {}
+    why = (f" Alasan: situs menolak klien riset yang mengidentifikasi diri (User-Agent harness: HTTP "
+           f"{chk.get('identified_ua_status')}; User-Agent browser: HTTP {chk.get('browser_ua_status')}).") if chk else ""
+    return f"User-Agent browser standar: {ua}." + why + " Tetap GET/HEAD saja, tanpa login atau pengiriman form."
 
 
 def auto_summary(domain, A):

@@ -1,6 +1,6 @@
 """Stage 1: HEAD then GET the home page. Record status, server, cf-ray, redirect hops."""
 from .. import vault
-from ..net import utcnow
+from ..net import UA, UA_IDENTIFIED, UA_MODE, utcnow
 
 KEEP = ("server", "cf-ray", "content-type", "date", "location", "x-powered-by", "set-cookie", "cache-control")
 
@@ -25,6 +25,11 @@ def run(ctx):
         get = ctx.net.get(f"http://{ctx.domain}/")
     out = {"head": _summ(head), "get": _summ(get), "alive": bool(get and get.status < 400),
            "rate_limited": bool(get and get.status == 429)}
+    out["user_agent"], out["ua_mode"] = UA, UA_MODE
+    if UA_MODE == "browser" and get is not None:
+        # one GET with the identifying UA documents why browser mode was needed (e.g. 429 vs 200)
+        ident = ctx.net.get(ctx.base + "/", headers={"User-Agent": UA_IDENTIFIED}, retry=False)
+        out["ua_check"] = {"identified_ua_status": ident.status if ident else None, "browser_ua_status": get.status}
     prev = ctx.load("liveness").get("first_seen")
     out["first_seen"] = prev or (utcnow() if out["alive"] else None)  # first time the harness saw it live
     if get is not None and not ctx.dry_run:

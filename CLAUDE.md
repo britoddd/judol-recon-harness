@@ -82,6 +82,9 @@ Use Python 3.11 or later. Python has the best library set for this task.
 
 Core libraries:
 - `httpx` — HTTP client. Set `GET`/`HEAD` only. Set a timeout. Set a clear User-Agent.
+  - Exception (team decision): `HARNESS_UA=browser` sends a standard Chrome User-Agent for sites that block identified
+    research clients (proved by a 429-vs-200 test). Opt-in only; the mode is logged per request, liveness records the
+    comparison, and the dossier states it. All hard limits still apply.
 - `dnspython` — DNS lookups (A, NS, MX, TXT).
 - `python-whois` or the `whois` CLI — registrar and dates.
 - `cryptography` — read the TLS certificate and its SAN list.
