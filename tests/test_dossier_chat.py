@@ -12,10 +12,14 @@ class Dossier(unittest.TestCase):
                          {"item_code": "ACT_TICKET", "evidence_page": 9, "ref_id": "HS-2291-XYZ"}],
               "cluster_claim": [f"mirror-{i}-slot.com" for i in range(12)],
               "tools_used": ["httpx", "dnspython", "python-whois", "cryptography", "mmh3", "crt.sh", "urlscan.io"],
-              "ai_used": ["deepseek/deepseek-v4.1-flash:uncensored via api.netra.sh"], "contact": None}
+              "ai_used": ["deepseek/deepseek-v4.1-flash:uncensored via Netra (api.netraruntime.com)"], "contact": None}
         text = dossier.claims_block(cj)
         self.assertEqual(json.loads(text), cj)
         self.assertTrue(all(len(line) <= 100 for line in text.splitlines()))
+
+    def test_ai_used_format(self):  # committee example: "<model> via Netra (<host>)"
+        from harness import model
+        self.assertRegex(model.AI_USED, r"^deepseek/\S+ via Netra \([a-z0-9.-]+\)$")
 
     def test_tgl_wib(self):
         self.assertEqual(dossier.tgl("2026-12-05T07:20:00+00:00"), "5 Desember 2026, 14:20 WIB")

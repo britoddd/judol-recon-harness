@@ -9,6 +9,8 @@ CSS = theme.CSS + r"""
  transition:background .15s,color .15s}.acts a:hover{color:var(--gray-1000);background:var(--gray-100)}
 .cmd{color:var(--gray-700);font:12px var(--mono)}.lr{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
 .kv>p{grid-column:1/-1}
+.seedhead{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;padding:20px 20px 0}.seedhead h2{margin:0}
+#rb_st{padding:6px 20px 0}
 .btns a.dl{display:inline-flex;align-items:center;height:36px;padding:0 14px;border-radius:var(--r-sm);font:500 14px var(--sans);
  text-decoration:none;border:1px solid var(--alpha-400);background:var(--bg-100);transition:background .15s}.btns a.dl:hover{background:var(--gray-100)}
 @media(max-width:640px){table:has(#rows) thead{display:none}#rows tr{display:grid;gap:8px;padding:12px 0;border-bottom:1px solid var(--alpha-400)}
@@ -81,7 +83,8 @@ sheet, one at a time, until all are done. It keeps going with this tab closed. I
 name + "(auto)") so teammates' agents skip it, writes the results to the sheet flagged "⚑ AUTO: perlu dicek ulang", and opens a
 DeepSeek summary chat per domain. Cluster candidates still wait for your approval. Re-check flagged rows before you submit.</p>
 <p id=a_st style="margin:10px 0 0;font-size:13px"></p><div class=counts id=a_counts></div><div class=msg id=a_msg></div></section>
-<section class="card flush"><h2>All seeds</h2><p class=help id=empty hidden style="padding-bottom:20px">No seeds yet. Create one above.</p>
+<section class="card flush"><div class=seedhead><h2>All seeds</h2><button type=button id=rb>Rebuild all claims + dossiers</button></div>
+<p class=help id=rb_st aria-live=polite></p><p class=help id=empty hidden style="padding-bottom:20px">No seeds yet. Create one above.</p>
 <div style="margin-top:14px;border-top:1px solid var(--alpha-400)"><table><thead><tr><th>Seed</th><th>Last run</th><th></th></tr></thead>
 <tbody id=rows></tbody></table></div></section>
 <section class=card style="margin-top:16px"><h2>Waiting for approval</h2><p class=help>Changes the agent or the harness wants to make
@@ -139,6 +142,18 @@ async function loadSeeds(){const j=await api("/seeds");const tb=$("#rows");tb.re
    const x=document.createElement("a");x.textContent=t;x.href=i==1?u:u+s.seed;if(i==1&&!s.dashboard)return;w.appendChild(x)});
   tr.append(a,b0,l);tb.appendChild(tr)})}
 loadSeeds();setInterval(loadSeeds,10000);
+/* Rebuild all: claims.json + dossier.pdf + dashboard for every built seed, from saved evidence, with the current rules */
+async function loadRebuild(){let j;try{j=await api("/rebuild")}catch(x){return}const b=$("#rb"),st=$("#rb_st");
+ b.disabled=j.running||!j.built;b.textContent=j.running?"Rebuilding…":"Rebuild all claims + dossiers";
+ const n=j.done.length+j.failed.length+j.skipped.length;
+ st.textContent=j.running?"Rebuilding "+Math.min(n+1,j.total)+" of "+j.total+": "+(j.current||"")+". Each takes a few seconds; no site is contacted.":
+  j.finished?"Last rebuild "+when(j.finished)+": "+j.done.length+" rebuilt"+(j.failed.length?" · failed: "+j.failed.join(", "):"")+
+   (j.skipped.length?" · skipped (another run was busy): "+j.skipped.join(", "):"")+".":
+  "Rebuilds claims.json, dossier.pdf and the dashboard of the "+j.built+" built seed(s) from saved evidence with the current rules. No site is contacted.";
+ if(j.running){loadSeeds();setTimeout(loadRebuild,1500)}}
+$("#rb").onclick=async()=>{if(!confirm("Rebuild claims.json, dossier.pdf and the dashboard of every built seed?\n\nManual edits made directly in a claims.json file are replaced. Dossier edits (summary, notes, dropped claims) are kept."))return;
+ try{await api("/rebuild",{})}catch(x){$("#rb_st").textContent=x.message;return}loadRebuild()};
+loadRebuild();
 </script></body></html>"""
 
 SEED = r"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
