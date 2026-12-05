@@ -8,7 +8,8 @@ from .parsers import etld1
 
 
 def hunt(net, keyword: str, days: int = 3, limit: int = 60) -> list[dict]:
-    r = net.get("https://crt.sh/", params={"identity": keyword, "output": "json", "exclude": "expired"}  # crt.sh no longer serves %wildcard% search,
+    # crt.sh no longer serves %wildcard% search; identity matches whole name labels
+    r = net.get("https://crt.sh/", params={"identity": keyword, "output": "json", "exclude": "expired"},
                 timeout=180, max_bytes=60_000_000)
     if r is None or r.status != 200:
         print(f"crt.sh returned {r.status if r else 'no response'} (it is often slow; retry or try another keyword)")
