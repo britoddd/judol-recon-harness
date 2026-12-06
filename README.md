@@ -95,6 +95,9 @@ nano secrets.env        # or: code secrets.env
 | `URLSCAN_API_KEY` | no | urlscan.io key; without it urlscan lookups are skipped. |
 | `NETRA_RPM` | no | DeepSeek calls per minute for the whole machine. Default `10` (Netra allows 30). |
 | `NETRA_BASE_URL` | no | Netra API address. Empty = `https://api.netraruntime.com/v1` (the committee's claims example; the handbook's `api.netra.sh` also works). Set it if your key belongs to another endpoint. |
+| `AI_BASE_URL` | no | Use another OpenAI-compatible AI provider instead of Netra (see [Custom AI provider](#custom-ai-provider-or-local-ollama)). Empty = Netra. |
+| `AI_MODEL` | with `AI_BASE_URL` | Model id at that provider, e.g. `qwen2.5:7b`. |
+| `AI_API_KEY` | depends | Key for that provider. Not needed for Ollama. |
 | `HARNESS_UA` | no | Empty = the harness identifies itself. `browser` = a normal Chrome User-Agent, only for sites that block research clients (see [Troubleshooting](#7-troubleshooting)). |
 | `SHEET_URL` | no | The team sheet web app URL (ends in `/exec`). From the team lead. |
 | `SHEET_TOKEN` | no | The team sheet secret. From the team lead. |
@@ -126,6 +129,31 @@ Open **http://localhost:8000**.
 The UI listens on `127.0.0.1` only; it is not reachable from the network.
 
 First time: on the home page fill the **Team** card (team name, leader email). It is used for every seed.
+
+### Custom AI provider or local Ollama
+
+The default is DeepSeek through Netra (the hackathon endpoint). Any OpenAI-compatible endpoint works instead: set
+`AI_BASE_URL`, `AI_MODEL` and, if the provider needs one, `AI_API_KEY` in `secrets.env`. `NETRA_API_KEY` can then stay
+empty. `ai_used` in claims.json and the dossier names the model and host actually called.
+
+**Local Ollama** (nothing leaves your machine):
+
+1. Install [Ollama](https://ollama.com/download) and pull a model: `ollama pull qwen2.5:7b` (any chat model works;
+   bigger models extract payment fields better).
+2. In `secrets.env`:
+   ```
+   AI_BASE_URL=http://host.docker.internal:11434/v1
+   AI_MODEL=qwen2.5:7b
+   ```
+3. `make doctor` / `.\run doctor` should show `AI API: HTTP 200`.
+
+On Windows and macOS (Docker Desktop) that is all. On Ubuntu, Ollama listens on 127.0.0.1 only, so the container
+cannot reach it: run `sudo systemctl edit ollama`, add `[Service]` / `Environment="OLLAMA_HOST=0.0.0.0"`, then
+`sudo systemctl restart ollama` (block port 11434 in your firewall if the machine is on a shared network).
+A local model can take minutes on its first answer while it loads; the harness waits up to 10 minutes per call.
+
+**Other providers** (OpenRouter, OpenAI, LM Studio, vLLM, …): their `/v1` base URL, model id and key. The
+`NETRA_RPM` budget (default 10 calls/minute) applies to every provider.
 
 ### Windows (Docker Desktop, no Ubuntu)
 

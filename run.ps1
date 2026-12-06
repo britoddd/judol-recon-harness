@@ -15,7 +15,8 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 function Invoke-Docker([string[]]$a) { & docker @a; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
 
 # Keys are passed at run time (shell env or secrets.env), never baked into the image.
-$envArgs = @('-e', 'NETRA_API_KEY', '-e', 'URLSCAN_API_KEY', '-e', 'HARNESS_DELAY', '-e', 'HARNESS_UA')
+$envArgs = @('-e', 'NETRA_API_KEY', '-e', 'URLSCAN_API_KEY', '-e', 'HARNESS_DELAY', '-e', 'HARNESS_UA',
+             '-e', 'AI_BASE_URL', '-e', 'AI_MODEL', '-e', 'AI_API_KEY', '--add-host=host.docker.internal:host-gateway')
 if (Test-Path secrets.env) { $envArgs += @('--env-file', 'secrets.env') }
 $vol = @('-v', "${Out}:/work/output")
 $flags = @()
