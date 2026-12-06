@@ -14,6 +14,8 @@ CSS = theme.CSS + r"""
 .ocard.q{display:block}.ocard.q .opts{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.ocard .likely{font-size:11px;color:var(--blue-900,#52a8ff);margin-left:4px}
 #o_stop[hidden]{display:none}.om.r{border-radius:0}
 .ochat{display:flex;gap:8px;align-items:flex-end}.ochat textarea{flex:1;resize:vertical;min-height:44px}
+#seedbox{max-height:min(520px,60vh);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+#seedbox thead th{position:sticky;top:0;z-index:1;background:var(--bg-100)}
 #pend,#sh_pend{max-height:min(420px,50vh);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}/* long approval queue scrolls */
 .seedrow td:first-child{font:500 14px var(--mono)}.acts{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
 .acts a{text-decoration:none;font-size:13px;color:var(--gray-900);border:1px solid var(--alpha-400);border-radius:var(--r-sm);padding:3px 10px;
@@ -124,7 +126,7 @@ DeepSeek summary chat per domain. Cluster candidates still wait for your approva
 <select id=sf_sort aria-label="Sort seeds"><option value=name>Sort: domain</option><option value=est>Sort: estimate, high first</option>
 <option value=recent>Sort: last run, newest</option></select></div><p class=help id=sf_n style="padding:6px 20px 0"></p><p class=help id=sub_msg aria-live=polite style="padding:6px 20px 0"></p>
 <p class=help id=empty hidden style="padding-bottom:20px">No seeds yet. Create one above.</p>
-<div style="margin-top:14px;border-top:1px solid var(--alpha-400)"><table><thead><tr><th>Seed</th><th>Est.</th><th>Last run</th><th></th></tr></thead>
+<div id=seedbox style="margin-top:14px;border-top:1px solid var(--alpha-400)"><table><thead><tr><th>Seed</th><th>Est.</th><th>Last run</th><th></th></tr></thead>
 <tbody id=rows></tbody></table></div></section>
 <section class=card style="margin-top:16px"><h2>Waiting for approval</h2><p class=help>Changes the agent or the harness wants to make
 in the team sheet. Nothing is written until you approve it.</p><div id=pend></div></section>
