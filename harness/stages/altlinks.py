@@ -5,9 +5,15 @@ import re
 from urllib.parse import urlparse
 
 from .. import vault
-from ..parsers import etld1, external_domains, hreflang_domains, links
+from ..parsers import etld1, hreflang_domains, links, mirror_domains, visible_text
 
 ALT_RX = r"(?i)alternatif|link[\s-]?alt|mirror|link resmi|daftar link"
+
+
+def is_alt_page(url: str, html: str) -> bool:
+    """A real 'link alternatif' page: not the home page (a catch-all route or a redirect to '/' answers 200 with the
+    home page) and its text talks about alternative / mirror links."""
+    return urlparse(url).path.strip("/") != "" and bool(re.search(ALT_RX, visible_text(html)))
 
 
 def run(ctx):
@@ -20,9 +26,9 @@ def run(ctx):
         cands.append(ctx.base + path)
     for url in dict.fromkeys(cands):
         r = ctx.net.get(url)
-        if r and r.status == 200 and etld1(urlparse(r.url).hostname or "") == seed:
-            mirrors = external_domains(r.text, r.url, ctx.domain)
+        if r and r.status == 200 and etld1(urlparse(r.url).hostname or "") == seed and is_alt_page(r.url, r.text):
+            mirrors, dropped = mirror_domains(r.text, r.url, ctx.domain)
             if mirrors:
                 raw = vault.save_raw(ctx.domain, "altlinks.html", r.body) if not ctx.dry_run else None
-                return {"page": r.url, "mirrors": mirrors, "raw": raw, **net}
+                return {"page": r.url, "mirrors": mirrors, "dropped": dropped, "raw": raw, **net}
     return {"page": None, "mirrors": [], "note": "no link-alternatif page on the seed (not an error)", **net}
