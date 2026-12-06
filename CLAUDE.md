@@ -151,6 +151,8 @@ Normalize the seed domain before any stage.
 - Do not ask the model to decide the final score. The handbook forbids this (§4.3, §9.2).
 - Verify every model output against the raw HTTP response. The model can be confident and wrong.
 - Record the model name and channel in the `ai_used` field.
+- Custom provider: `AI_BASE_URL` + `AI_MODEL` (+ `AI_API_KEY`) switch to any OpenAI-compatible endpoint, e.g. local
+  Ollama. Every rule in this section still applies, including the RPM budget and redaction before sending (§13).
 
 Data note (verify, do not assume):
 - The handbook states that Netra applies zero data retention.

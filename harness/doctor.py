@@ -17,7 +17,10 @@ def say(level: str, what: str, detail: str = ""):
 
 def secrets():
     set_ = lambda k: bool(os.environ.get(k, "").strip())
-    say("ok" if set_("NETRA_API_KEY") else "FAIL", "NETRA_API_KEY", "set" if set_("NETRA_API_KEY") else "empty: add it to secrets.env")
+    if model.CUSTOM:
+        say("ok", "AI provider", f"custom: {model.MODEL} at {model.BASE_URL}" + ("" if model.api_key() else " (no key)"))
+    else:
+        say("ok" if set_("NETRA_API_KEY") else "FAIL", "NETRA_API_KEY", "set" if set_("NETRA_API_KEY") else "empty: add it to secrets.env")
     say("ok" if set_("URLSCAN_API_KEY") else "warn", "URLSCAN_API_KEY", "set" if set_("URLSCAN_API_KEY") else "empty: urlscan lookups are skipped")
     say("ok", "NETRA_RPM", os.environ.get("NETRA_RPM") or "10 (default)")
     say("ok", "HARNESS_UA", os.environ.get("HARNESS_UA") or "identified (default)")
@@ -56,14 +59,18 @@ def tools():
 
 
 def services():
-    if os.environ.get("NETRA_API_KEY"):
+    if model.available():
+        name = "AI API" if model.CUSTOM else "Netra API"
         try:  # model list only: no completion, no tokens spent
             r = httpx.get(model.BASE_URL + "/models", timeout=20,
-                          headers={"Authorization": "Bearer " + os.environ["NETRA_API_KEY"]})
-            say("ok" if r.status_code == 200 else "FAIL", "Netra API", f"HTTP {r.status_code}"
+                          headers={"Authorization": "Bearer " + model.api_key()} if model.api_key() else {})
+            say("ok" if r.status_code == 200 else "FAIL", name, f"HTTP {r.status_code}"
                 + ("" if r.status_code == 200 else " (401/403 = wrong key)"))
+            if r.status_code == 200 and model.CUSTOM and model.MODEL not in r.text:
+                say("warn", "AI_MODEL", f"{model.MODEL} not in the endpoint's model list (Ollama: ollama pull {model.MODEL})")
         except httpx.HTTPError as e:
-            say("FAIL", "Netra API", f"unreachable: {type(e).__name__}")
+            say("FAIL", name, f"unreachable: {type(e).__name__}"
+                + (" (Ollama: is it running and listening on 0.0.0.0?)" if model.CUSTOM else ""))
     if sheet.enabled():
         try:
             say("ok", "team sheet", f"{len(sheet.rows(fresh=True))} rows readable")

@@ -7,16 +7,24 @@ import threading
 import time
 from pathlib import Path
 
-MODEL = "deepseek/deepseek-v4.1-flash:uncensored"  # handbook §4.1 — confirm on the Netra dashboard
-BASE_URL = (os.environ.get("NETRA_BASE_URL") or "https://api.netraruntime.com/v1").rstrip("/")  # committee example; override if Netra moves
+# Default: DeepSeek via Netra (handbook §4.1). AI_BASE_URL + AI_MODEL switch to any OpenAI-compatible endpoint,
+# e.g. local Ollama: AI_BASE_URL=http://host.docker.internal:11434/v1  AI_MODEL=qwen2.5:7b  (no key needed).
+CUSTOM = bool(os.environ.get("AI_BASE_URL"))
+MODEL = os.environ.get("AI_MODEL") or "deepseek/deepseek-v4.1-flash:uncensored"
+BASE_URL = (os.environ.get("AI_BASE_URL") or os.environ.get("NETRA_BASE_URL") or "https://api.netraruntime.com/v1").rstrip("/")
+_HOST = BASE_URL.split('://')[-1].split('/')[0]
 # committee example (contoh-claims.json): "<model> via Netra (<host>)"; the host is the one actually called
-AI_USED = f"{MODEL} via Netra ({BASE_URL.split('://')[-1].split('/')[0]})"
+AI_USED = f"{MODEL} via {_HOST}" if CUSTOM else f"{MODEL} via Netra ({_HOST})"
 RPM = int(os.environ.get("NETRA_RPM", "10"))  # team limit: 10 requests/minute (Netra's own cap is 30)
 _lock = threading.Lock()  # threads in this process; the file lock below covers other processes
 
 
+def api_key() -> str:  # read per call: tests and the web UI may set it after import
+    return os.environ.get("AI_API_KEY") or os.environ.get("NETRA_API_KEY") or ""
+
+
 def available() -> bool:
-    return bool(os.environ.get("NETRA_API_KEY"))
+    return bool(api_key()) or CUSTOM  # a custom endpoint (Ollama) may need no key
 
 
 @contextlib.contextmanager
@@ -81,7 +89,8 @@ def wait_slot(on_wait=None):
 
 def _client():
     from openai import OpenAI
-    return OpenAI(base_url=BASE_URL, api_key=os.environ["NETRA_API_KEY"], max_retries=0, timeout=120)
+    return OpenAI(base_url=BASE_URL, api_key=api_key() or "none", max_retries=0,
+                  timeout=600 if CUSTOM else 120)  # a local model may first load into memory, then think
 
 
 def _text(r) -> str:

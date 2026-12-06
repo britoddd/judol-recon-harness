@@ -7,7 +7,7 @@ APPROVE ?=
 DRY    ?=
 ENVFILE ?= secrets.env
 FLAGS  = $(if $(DOMAIN),--domain $(DOMAIN)) $(if $(APPROVE),--approve) $(if $(DRY),--dry-run)
-ENVARGS = -e NETRA_API_KEY -e URLSCAN_API_KEY -e HARNESS_DELAY -e HARNESS_UA $(if $(wildcard $(ENVFILE)),--env-file $(ENVFILE))
+ENVARGS = -e NETRA_API_KEY -e URLSCAN_API_KEY -e HARNESS_DELAY -e HARNESS_UA -e AI_BASE_URL -e AI_MODEL -e AI_API_KEY --add-host=host.docker.internal:host-gateway $(if $(wildcard $(ENVFILE)),--env-file $(ENVFILE))
 # input.json is optional (the web UI keeps team + per-seed input in output/); mount it only when it exists,
 # otherwise Docker would create an empty folder named input.json.
 INARGS = $(if $(wildcard $(INPUT)),-v $(CURDIR)/$(INPUT):/work/input.json:ro)
