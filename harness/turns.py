@@ -328,7 +328,11 @@ def start(seed, sid, auto, job) -> str | None:
         try:
             job(t)
         except Exception as e:
-            t.emit(t="error", error=f"{type(e).__name__}: {str(e)[:200]}")
+            err = f"{type(e).__name__}: {str(e)[:300]}"
+            try:  # saved, not just emitted: the page reloads the chat from disk when the turn ends
+                t.add({"role": "user", "ui": "note", "content": f"No answer from DeepSeek: {err}. Try again."})
+            except Exception:
+                t.emit(t="error", error=err)
         finally:
             with t.cv:
                 t.events.append({"t": "end"})
