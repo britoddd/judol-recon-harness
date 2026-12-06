@@ -10,6 +10,11 @@ Google Sheet.
 > touches deposit flows, exploits anything, or uses a secret it finds. The full rules are in [CLAUDE.md](CLAUDE.md)
 > (sections 2 and 3). Abuse reports are drafted, never sent automatically.
 
+> **Responsible use.** This is a public, MIT-licensed tool for passive, read-only OSINT on illegal gambling sites.
+> Use it only on sites you have a lawful reason to research, keep the hard limits in CLAUDE.md, and report
+> findings to the proper authority (e.g. aduankonten.id). It is not an attack tool; do not modify it into one.
+> The team-sheet features (section 5) need your own Google Sheet and Apps Script deployment.
+
 ---
 
 ## Contents
@@ -22,6 +27,7 @@ Google Sheet.
 6. [Updating](#6-updating)
 7. [Troubleshooting](#7-troubleshooting)
 8. [Safety and privacy](#8-safety-and-privacy)
+9. [License](#9-license)
 
 ---
 
@@ -29,9 +35,9 @@ Google Sheet.
 
 | What | Why |
 |---|---|
-| **Ubuntu 22.04 or later** (a VM is fine; WSL2 on Windows also works) | Everything runs in a Linux Docker container. Native Windows/macOS shells are not supported (`make` and the scripts are POSIX). |
-| **Docker** | Holds Python, Chromium, nuclei, whatweb: nothing else to install. |
-| `git`, `make` | Get the code, run the commands. |
+| **Ubuntu 22.04+** or **Windows 10/11** | Everything runs in a Linux Docker container. On Windows, Docker Desktop is enough: no Ubuntu, no WSL distro, no `make` (use `.\run` instead, see [Windows](#windows-docker-desktop-no-ubuntu)). |
+| **Docker** (Engine on Ubuntu, Docker Desktop on Windows) | Holds Python, Chromium, nuclei, whatweb: nothing else to install. |
+| `git` (+ `make` on Ubuntu) | Get the code, run the commands. |
 | ~6 GB free disk, 4 GB RAM | The image is about 5 GB (Chromium + tools). |
 | **Netra API key** | DeepSeek access. Ask the team lead for the team key. |
 | Internet access | Targets, crt.sh, Netra, the team sheet. |
@@ -42,10 +48,12 @@ A home connection is better than a cloud/datacenter VM: many judol sites block d
 
 ## 2. Install (step by step)
 
+The steps below are for Ubuntu. On Windows, follow [Windows](#windows-docker-desktop-no-ubuntu) instead; steps 5 to 7
+are the same with `.\run` in place of `make`.
+
 ### Step 1: Get access to the repo
 
-If the repo is private, ask the owner to add you: GitHub → repo → **Settings → Collaborators → Add people**.
-Accept the email invite.
+The repo is public: no access needed. To push changes, ask the owner to add you as a collaborator.
 
 ### Step 2: Install the basics and Docker (Ubuntu)
 
@@ -65,8 +73,6 @@ git clone https://github.com/britoddd/judol-recon-harness.git judol
 cd judol
 ```
 
-For a private repo, git asks for a username and a **personal access token** (GitHub → Settings → Developer
-settings → Personal access tokens), or use `gh auth login` and `gh repo clone britoddd/judol-recon-harness judol`.
 
 ### Step 4: Run setup
 
@@ -121,6 +127,34 @@ The UI listens on `127.0.0.1` only; it is not reachable from the network.
 
 First time: on the home page fill the **Team** card (team name, leader email). It is used for every seed.
 
+### Windows (Docker Desktop, no Ubuntu)
+
+1. Install [Git for Windows](https://git-scm.com/download/win) and
+   [Docker Desktop](https://www.docker.com/products/docker-desktop/) (keep the default WSL 2 backend; Docker Desktop
+   manages it, you do not install Ubuntu). Start Docker Desktop and wait for "Engine running".
+2. In PowerShell or Command Prompt:
+   ```powershell
+   git clone https://github.com/britoddd/judol-recon-harness.git judol
+   cd judol
+   .\run setup            # checks Docker, creates secrets.env, builds the image
+   notepad secrets.env    # fill NETRA_API_KEY yourself (step 5)
+   .\run doctor
+   .\run serve            # then open http://localhost:8000
+   ```
+
+Every `make` target has a `.\run` twin; variables become switches:
+
+| Ubuntu | Windows |
+|---|---|
+| `make all DOMAIN=site.com` | `.\run all -Domain site.com` |
+| `make recon DOMAIN=site.com DRY=1` | `.\run recon -Domain site.com -Dry` |
+| `make cluster DOMAIN=site.com APPROVE=1` | `.\run cluster -Domain site.com -Approve` |
+| `make hunt KEYWORD=gacor DAYS=3` | `.\run hunt -Keyword gacor -Days 3` |
+| `make triage DOMAINS="a.com b.com"` / `SITES=f` / `SHEET=1` | `.\run triage -Domains "a.com b.com"` / `-Sites f` / `-Sheet` |
+
+`run.cmd` starts `run.ps1` with `-ExecutionPolicy Bypass`, so no PowerShell policy change is needed. The `sudo`/`chown`
+hints in `make doctor` do not apply on Windows.
+
 ---
 
 ## 3. Setting up with Claude Code
@@ -128,7 +162,7 @@ First time: on the home page fill the **Team** card (team name, leader email). I
 Claude Code can do most of the setup for you and explain errors. It reads [CLAUDE.md](CLAUDE.md) automatically,
 which holds the harness rules (read-only, hard limits) and setup rules for the assistant.
 
-1. Install Claude Code on the Ubuntu machine (see https://docs.claude.com/en/docs/claude-code/setup), then:
+1. Install Claude Code on the machine (see https://docs.claude.com/en/docs/claude-code/setup), then:
    ```bash
    cd ~/judol && claude
    ```
@@ -237,7 +271,8 @@ Run `make doctor` first: it names most problems.
 
 | Symptom | Fix |
 |---|---|
-| `make: command not found` | `sudo apt install -y make`. On Windows, work inside the Ubuntu VM or WSL2. |
+| `make: command not found` | `sudo apt install -y make`. On Windows use `.\run` instead of `make`. |
+| Windows: `docker` errors on `.\run` | Start Docker Desktop and wait for "Engine running". |
 | `permission denied ... docker.sock` | `sudo usermod -aG docker $USER`, then log out and in (or `newgrp docker`). |
 | `PermissionError` writing `output/` | The container writes as uid 1000: `sudo chown -R 1000:1000 output`. |
 | `port is already allocated` on `make serve` | Another `make serve` is running: stop it (Ctrl+C) or `docker ps` then `docker stop <id>`. |
@@ -259,4 +294,11 @@ Run `make doctor` first: it names most problems.
 - Player personal data (NIK, phone numbers, leaked logins) is redacted before it reaches DeepSeek or the dossier.
 - Exposed secrets found on a target stay in the local `output/` folder and are never used.
 - The dossier becomes a public document after submission.
-- Keep the repository **private**: the evidence and the domain list help other teams.
+- The code is public; your evidence is not. Never commit `output/`, dossiers, claims files or domain lists
+  (`output/` and `docs/` are in `.gitignore`).
+
+---
+
+## 9. License
+
+[MIT](LICENSE). Use is subject to the responsible-use note at the top and the hard limits in [CLAUDE.md](CLAUDE.md).

@@ -110,7 +110,7 @@ Optional and approval-gated (off by default):
 
 ## 6. Environment
 
-Run the harness inside a Docker container on the Ubuntu VM.
+Run the harness inside a Docker container: on an Ubuntu host (`make`) or on Windows with Docker Desktop (`.\run`, same targets).
 The container holds all tools and the browser.
 The container writes only to a mounted output directory.
 
@@ -339,7 +339,7 @@ Define these entry points. Keep each one small.
 
 Teammates follow README.md section 2 and may ask Claude Code to help.
 
-- Use `make setup` and `make doctor`. Read their output to diagnose; `make doctor` never prints secret values.
+- Use `make setup` and `make doctor` (Windows: `.\run setup` and `.\run doctor`). Read their output to diagnose; `doctor` never prints secret values.
 - Never open, print, copy or edit `secrets.env`, and never ask the user to paste a key into the chat.
   Tell the user which variable to fill and let them do it in an editor.
 - Ask before any `sudo` command (installing Docker, `usermod`, `chown`).
