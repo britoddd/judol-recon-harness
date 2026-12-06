@@ -4,7 +4,23 @@ textContent / .value, never as HTML, so evidence text cannot inject markup."""
 from . import theme
 
 CSS = theme.CSS + r"""
-#o_msgs{max-height:min(460px,55vh);overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:8px;margin:8px 0}
+#o_msgs{max-height:min(460px,55vh);overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:8px;margin:8px 0;
+ padding-right:6px;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:var(--gray-300) transparent}
+#o_msgs::-webkit-scrollbar{width:10px}#o_msgs::-webkit-scrollbar-track{background:transparent}
+#o_msgs::-webkit-scrollbar-thumb{background:var(--gray-300);border-radius:999px;border:3px solid transparent;background-clip:padding-box}
+#o_msgs::-webkit-scrollbar-thumb:hover{background:var(--gray-500)}
+/* formatted orchestrator answers (static/md.js), same look as the seed chat */
+.om.a{white-space:normal}.md p{margin:0 0 8px}.md>:last-child{margin-bottom:0}
+.md h3{font-size:15px;font-weight:600;margin:14px 0 6px}.md h3:first-child{margin-top:0}
+.md ul,.md ol{margin:0 0 8px;padding-left:20px}.md li{margin:3px 0}.md li::marker{color:var(--gray-700)}.md strong{font-weight:600}
+.md code{font:12.5px var(--mono);background:var(--gray-100);border:1px solid var(--alpha-200);padding:1px 5px;border-radius:4px}
+.md pre{background:var(--bg-200);border:1px solid var(--alpha-400);border-radius:8px;padding:10px 12px;overflow:auto;margin:0 0 8px}
+.md pre code{background:none;border:0;padding:0}.md a{color:var(--blue-900,#52a8ff)}
+.md blockquote{margin:0 0 8px;padding-left:10px;border-left:2px solid var(--alpha-400);color:var(--gray-900)}
+.md table{border-collapse:separate;border-spacing:0;margin:4px 0 10px;font-size:13px;display:block;overflow:auto;max-width:100%;width:max-content;
+ border:1px solid var(--alpha-400);border-radius:8px}
+.md th,.md td{padding:6px 10px;text-align:left;vertical-align:top;border-bottom:1px solid var(--alpha-400)}
+.md tr:last-child td{border-bottom:0}.md th{background:var(--bg-200);font-weight:500;color:var(--gray-900)}
 .om{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.55;padding:8px 12px;border-radius:10px;max-width:92%}
 .om.u{align-self:flex-end;background:var(--gray-100);border:1px solid var(--alpha-400)}.om.a{align-self:flex-start}
 .om.n{align-self:center;font-size:12px;color:var(--gray-700);padding:2px 8px}
@@ -135,7 +151,7 @@ in the team sheet. Nothing is written until you approve it.</p><div id=pend></di
 <select id=sh_f aria-label="Show"><option value=open>To check, nobody on it</option><option value=todo>To check</option><option value=mine>Checked by me</option>
 <option value=all>All rows</option></select></div>
 <div class=scroll><table><thead><tr><th>Domain</th><th>Status</th><th>Checked by</th><th>Notes</th><th></th></tr></thead><tbody id=sh_rows></tbody></table></div></section></main>
-<script>__JS__
+<script src="/static/md.js"></script><script>__JS__
 api("/team").then(t=>{$("#t_team").value=t.team||"";$("#t_contact").value=t.contact||""});
 /* Orchestrator: one DeepSeek chat over all seeds (server-side turns, like the seed chat). Action blocks become cards:
    Run/Skip for run and triage, option buttons for questions. Block index k matches turns.actions() on the server. */
@@ -147,8 +163,9 @@ api("/team").then(t=>{$("#t_team").value=t.team||"";$("#t_contact").value=t.cont
  const lab=a=>a.action==="run"?a.seed+": harness "+a.cmd:a.action==="read"?"read "+a.seed+"/"+a.path:
   "triage "+(a.sheet?"team sheet":(a.seeds||[]).join(", "));
  async function send(text){if(busy||!text.trim())return;try{await api(O+"/turn",{sid,op:"ask",text});q.value="";follow()}catch(x){st(x.message)}}
+ const mdEl=t=>{const d=el("div","md");d.innerHTML=md(t);return d};  // md() escapes first (static/md.js)
  function blocks(m,i,last){const out=[];let pos=0,k=0,mm;ACT.lastIndex=0;const s=m.content||"";
-  while((mm=ACT.exec(s))){const t=s.slice(pos,mm.index).trim();if(t)out.push(el("div","",t));pos=ACT.lastIndex;const kk=k++;let a=null;
+  while((mm=ACT.exec(s))){const t=s.slice(pos,mm.index).trim();if(t)out.push(mdEl(t));pos=ACT.lastIndex;const kk=k++;let a=null;
    try{a=JSON.parse(mm[1])}catch(e){}if(!a||typeof a!=="object")continue;
    if(a.action==="ask"){const c=el("div","ocard q");(a.questions||[]).slice(0,4).forEach((x,qi,all)=>{c.appendChild(el("div","",x.q));
      const o=el("div","opts");(x.options||[]).slice(0,4).forEach((v,oi)=>{const b=el("button","",String(v));b.type="button";b.disabled=!last;
@@ -160,7 +177,7 @@ api("/team").then(t=>{$("#t_team").value=t.team||"";$("#t_contact").value=t.cont
    else if(a.action!=="read")["run","skip"].forEach(op=>{const b=el("button",op==="run"?"primary":"",op==="run"?"Run":"Skip");b.type="button";
     b.onclick=async()=>{if(busy)return;try{await api(O+"/turn",{sid,op,idx:i,k:kk,auto:false});op==="run"?follow():load(false)}catch(x){st(x.message)}};c.appendChild(b)});
    out.push(c)}
-  const t=s.slice(pos).trim();if(t)out.push(el("div","",t));return out}
+  const t=s.slice(pos).trim();if(t)out.push(mdEl(t));return out}
  function render(msgs){box.replaceChildren();const lastA=msgs.map(m=>m.role).lastIndexOf("assistant");
   if(!msgs.length)box.appendChild(el("div","om n","Ask what to work on next. DeepSeek sees every seed's estimate, todo items and the team sheet."));
   msgs.forEach((m,i)=>{if(m.ui==="note")return box.appendChild(el("div","om n",m.content));
@@ -170,12 +187,13 @@ api("/team").then(t=>{$("#t_team").value=t.team||"";$("#t_contact").value=t.cont
   box.scrollTop=box.scrollHeight}
  async function load(go=true){let j={messages:[]};try{j=await api(O+"/sessions",{op:"load",id:sid})}catch(e){}
   render(j.messages||[]);if(go&&j.running)follow()}
- async function follow(){if(busy)return;setBusy(true);st("DeepSeek is working…",1);let live=null,err="";
+ async function follow(){if(busy)return;setBusy(true);st("DeepSeek is working…",1);let live=null,err="",acc="";
   try{const r=await fetch("/api"+O+"/turn?sid="+encodeURIComponent(sid)),rd=r.body.getReader(),dec=new TextDecoder();let buf="";
    for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let n;
     while((n=buf.indexOf("\n"))>=0){const ev=JSON.parse(buf.slice(0,n));buf=buf.slice(n+1);
-     if(ev.t==="delta"){if(!live){live=el("div","om a");box.appendChild(live)}live.textContent+=ev.d;box.scrollTop=box.scrollHeight}
-     else if(ev.t==="msg"){live=null;await load(false)}
+     if(ev.t==="delta"){if(!live){live=el("div","om a");box.appendChild(live)}acc+=ev.d;  // action blocks become cards once the message lands; hide them while streaming
+      live.innerHTML=md(acc.replace(/```action[^\n]*\n[\s\S]*?```/g,"").replace(/```action[\s\S]*$/,""));box.scrollTop=box.scrollHeight}
+     else if(ev.t==="msg"){live=null;acc="";await load(false)}
      else if(ev.t==="wait")st("Rate limit: waiting "+ev.seconds+" s…",1);
      else if(ev.t==="error")st(err=ev.error)}}
    if(!err)st("")}catch(x){st(x.message)}finally{setBusy(false);await load(false)}}
