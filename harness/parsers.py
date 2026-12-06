@@ -82,6 +82,30 @@ def external_domains(html: str, base: str, seed: str) -> list[str]:
     return seen
 
 
+# Well-known platforms a page links to from its header / footer: never a judol mirror. Fixed, auditable list.
+PLATFORMS = {
+    "facebook.com", "fb.com", "fb.me", "instagram.com", "twitter.com", "x.com", "youtube.com", "youtu.be", "tiktok.com",
+    "linkedin.com", "pinterest.com", "reddit.com", "threads.net", "whatsapp.com", "wa.me", "t.me", "telegram.org",
+    "telegram.me", "line.me", "discord.com", "discord.gg", "google.com", "google.co.id", "goo.gl", "gstatic.com",
+    "googleapis.com", "googletagmanager.com", "google-analytics.com", "doubleclick.net", "apple.com", "microsoft.com",
+    "amazon.com", "cloudflare.com", "jsdelivr.net", "bootstrapcdn.com", "wordpress.org", "wordpress.com", "github.com",
+    "wikipedia.org", "play.google.com", "apps.apple.com", "alibaba.com", "alibabagroup.com", "aliexpress.com",
+    "alicdn.com", "alipay.com", "1688.com", "taobao.com", "tmall.com", "lazada.com", "lazada.co.id", "tokopedia.com",
+    "shopee.co.id", "bukalapak.com", "blibli.com", "trendyol.com", "ebay.com", "accio.com", "livechatinc.com",
+    "tawk.to", "zendesk.com", "jivosite.com", "trustpilot.com",
+}
+_PUBLIC_SFX = re.compile(r"(?i)(?:^|\.)(?:gov|go\.id|mil|edu|ac\.id|sch\.id|gov\.[a-z]{2}|edu\.[a-z]{2}|ac\.[a-z]{2})$")
+
+
+def mirror_domains(html: str, base: str, seed: str) -> tuple[list[str], list[str]]:
+    """(mirrors, dropped): external domains on a 'link alternatif' page, minus well-known platforms and
+    government / education domains. Dropped ones are kept for the record, never claimed."""
+    keep, drop = [], []
+    for d in external_domains(html, base, seed):
+        (drop if d in PLATFORMS or _PUBLIC_SFX.search(d) else keep).append(d)
+    return keep, drop
+
+
 # ---------- trackers ----------
 TRACKER_RE = {
     "ga4": r"\bG-[A-Z0-9]{8,12}\b",
@@ -179,10 +203,49 @@ def legal_claims(text: str) -> list[str]:
 
 
 # ---------- payment ----------
-BANKS = ["BCA", "BRI", "BNI", "MANDIRI", "CIMB", "DANAMON", "PERMATA", "BSI", "BTN", "JAGO", "SEABANK", "MAYBANK", "PANIN", "OCBC"]
-EWALLETS = ["DANA", "OVO", "GOPAY", "LINKAJA", "SHOPEEPAY"]
+BANKS = ["BCA", "BRI", "BNI", "MANDIRI", "CIMB", "DANAMON", "PERMATA", "BSI", "BTN", "JAGO", "SEABANK", "MAYBANK", "PANIN", "OCBC",
+         "MEGA", "SINARMAS", "MUAMALAT", "BJB", "BTPN", "JENIUS", "NOBU", "ALLO", "BLU", "NEO", "JATIM", "JATENG", "DKI",
+         "SUMUT", "BPD"]
+EWALLETS = ["DANA", "OVO", "GOPAY", "LINKAJA", "SHOPEEPAY", "SAKUKU", "ISAKU", "DOKU", "ASTRAPAY"]
 _NUM = r"(\d[\d .-]{6,24}\d)"
 _OWNER = r"(?:a/n|a\.n\.?|atas nama|nama rekening|account name)[ \t]*[:\-]?[ \t]*([A-Za-z][\w .,'&-]{1,60}?)[ \t]*(?=\||\n|$)"
+# 'No. Rek: 123..' with the bank named on another row (card / table layouts), not right before the number
+_ACCT_LABEL = r"(?i)(?:no(?:mor)?\.?[ \t]*rek(?:ening)?\.?|norek|rekening|account[ \t]*(?:number|no\.?)|acc[ \t]*no\.?)"
+
+
+def _provider_near(before: str, after: str) -> str | None:
+    """Nearest bank / e-wallet name before the number (else after it on the same row). An all-lowercase hit is skipped,
+    so 'transfer dana' or 'usaha mandiri' never becomes a provider."""
+    rx = rf"(?i)(?<![A-Za-z])({'|'.join(BANKS + EWALLETS)})(?![A-Za-z])"
+    hits = [m.group(1) for m in re.finditer(rx, before) if not m.group(1).islower()]
+    if hits:
+        return hits[-1].upper()
+    m = next((m for m in re.finditer(rx, after.split("\n", 1)[0]) if not m.group(1).islower()), None)
+    return m.group(1).upper() if m else None
+
+
+def _labeled_accounts(text: str, out: dict) -> None:
+    """Account numbers behind a 'No. Rek' style label; provider and owner may sit on nearby rows. Adds only numbers not
+    already found, and only when a provider is named (a claim needs one)."""
+    seen = {x["number"] for k in ("bank", "ewallet", "va") for x in out[k]}
+    labels = list(re.finditer(rf"{_ACCT_LABEL}\W{{0,10}}?{_NUM}", text))
+    for i, m in enumerate(labels):
+        num = _digits(m.group(1))
+        if not 8 <= len(num) <= 20 or num in seen:
+            continue
+        prev_end = labels[i - 1].end() if i else 0  # never borrow the bank / owner of the previous account
+        nxt = labels[i + 1].start() if i + 1 < len(labels) else len(text)
+        prov = _provider_near(text[max(prev_end, m.start() - 120): m.start()], text[m.end(): nxt])
+        if not prov:
+            continue
+        own = (re.search(_OWNER, text[m.end(): min(nxt, m.end() + 160)], re.I | re.M)  # owner row after the number
+               or re.search(_OWNER, text[max(prev_end, m.start() - 120): m.start()], re.I | re.M))
+        eol = text.find("\n", m.end())
+        kind = "ewallet" if prov in EWALLETS else "bank"
+        out[kind].append({"provider": prov, "number": num, "owner": own.group(1).strip() if own else None,
+                          "quote": text[max(prev_end, m.start() - 60): eol if eol != -1 else len(text)][:200].strip(),
+                          "via": "label"})
+        seen.add(num)
 
 
 def _digits(s: str) -> str:
@@ -211,6 +274,7 @@ def payment(text: str) -> dict:
         num = _digits(m.group(1))
         if len(num) >= 10 and not any(v["number"] == num for v in out["va"]):
             out["va"].append({"number": num, "prefix": num[:4], "quote": text[m.start(): m.end() + 60].strip()})
+    _labeled_accounts(text, out)
     return out
 
 

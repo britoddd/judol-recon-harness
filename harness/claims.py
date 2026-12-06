@@ -69,6 +69,12 @@ def gather(domain: str) -> dict:
 def payments(A: dict) -> dict:
     """Regex hits (raw by construction) + model hits that passed raw verification."""
     p = {k: list(A["payment"].get(k, [])) for k in ("bank", "ewallet", "qris_nmid", "va")}
+    for page in (A.get("screenshots") or {}).get("rendered_payment", []):  # numbers only present after JavaScript ran
+        for k in ("bank", "ewallet", "va"):
+            for x in page.get(k, []):
+                if not any(y.get("number") == x["number"] for y in p[k]):
+                    p[k].append({**x, "url": page["url"], "source": f"rendered DOM (playwright), {page['raw']}"})
+        p["qris_nmid"] += [n for n in page.get("qris_nmid", []) if n not in p["qris_nmid"]]
     for m in (A["classify"].get("verified") or {}).get("payment", []):
         kind = {"bank": "bank", "ewallet": "ewallet", "va": "va"}.get(m.get("method"))
         num = "".join(ch for ch in str(m.get("number")) if ch.isdigit())

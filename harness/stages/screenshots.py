@@ -7,6 +7,21 @@ import re
 from .. import vault
 from ..browser import VIEWPORT, page
 from ..net import UA, utcnow
+from ..parsers import payment, visible_text
+
+PAY_KINDS = ("bank", "ewallet", "qris_nmid", "va")
+
+
+def rendered_payment(domain: str, name: str, url: str, html: str) -> dict | None:
+    """Payment numbers that only exist after JavaScript ran (same parser as stage 9, on the DOM the browser already
+    loaded for this capture: no extra request). The rendered text is saved as evidence next to the screenshots."""
+    text = visible_text(html)
+    hits = payment(text)
+    if not any(hits[k] for k in PAY_KINDS):
+        return None
+    f = f"rendered_{name}.txt"
+    vault.save_raw(domain, f, text.encode("utf-8"))
+    return {"name": name, "url": url, "raw": f"raw/{f}", "captured_at_utc": utcnow(), **{k: hits[k] for k in PAY_KINDS}}
 
 
 def capture_name(path: str) -> str:
@@ -36,13 +51,19 @@ def run(ctx):
         return {}
     d = vault.ddir(ctx.domain) / "screenshots"
     d.mkdir(exist_ok=True)
-    shots = []
+    shots, rendered = [], []
     with page(ctx.net) as pg:
         for name, url in targets(ctx):
             try:
                 pg.goto(url, wait_until="load", timeout=45000)
                 pg.wait_for_timeout(2500)
                 t = utcnow()
+                try:
+                    rp = rendered_payment(ctx.domain, name, pg.url, pg.content())
+                    if rp:
+                        rendered.append(rp)
+                except Exception as e:  # a parse problem must not cost the screenshot
+                    rendered.append({"name": name, "url": url, "error": f"{type(e).__name__}: {str(e)[:200]}"})
                 for kind, full in (("viewport", False), ("full", True)):
                     f = d / f"{name}_{kind}.png"
                     pg.screenshot(path=str(f), full_page=full)
@@ -56,5 +77,7 @@ def run(ctx):
                 shots.append({"name": name, "url": url, "error": f"{type(e).__name__}: {str(e)[:200]}"})
     if ctx.inp.get("capture_paths"):  # keep the earlier captures; replace only the ones re-taken now
         new = {x["name"] for x in shots}
-        shots = [x for x in ctx.load("screenshots").get("shots", []) if x.get("name") not in new] + shots
-    return {"shots": shots, "tools": ["playwright"]}
+        old = ctx.load("screenshots")
+        shots = [x for x in old.get("shots", []) if x.get("name") not in new] + shots
+        rendered = [x for x in old.get("rendered_payment", []) if x.get("name") not in new] + rendered
+    return {"shots": shots, "rendered_payment": rendered, "tools": ["playwright"]}
