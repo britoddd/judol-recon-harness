@@ -26,11 +26,22 @@ def run(ctx):
         if ctx.dry_run:
             print(f"[dry-run] whatweb -a 1 {ctx.base}/")
         else:
-            p = subprocess.run(["whatweb", "-a", "1", "--color=never", "--log-json=-", "-U", ctx.net.client.headers["User-Agent"],
-                                ctx.base + "/"], capture_output=True, text=True, timeout=120)
-            try:
-                out["whatweb"] = [json.loads(l) for l in p.stdout.splitlines() if l.startswith("{")]
-            except ValueError:
-                out["whatweb_raw"] = p.stdout[:4000]
-            out["tools"] = ["whatweb"]
+            out.update(whatweb(ctx.base + "/", ctx.net.client.headers["User-Agent"]))
     return out
+
+
+def whatweb(url: str, ua: str, timeout: int = 120) -> dict:
+    """One passive whatweb GET. A slow or hanging site costs only the whatweb part: the header / HTML fingerprint
+    above is kept, and the failure is recorded instead of raised."""
+    cmd = ["whatweb", "-a", "1", "--color=never", "--log-json=-", "--open-timeout", "15", "--read-timeout", "30",
+           "-U", ua, url]
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return {"whatweb_error": f"timed out after {timeout}s (header/HTML fingerprint kept)"}
+    except OSError as e:
+        return {"whatweb_error": f"{type(e).__name__}: {str(e)[:200]}"}
+    try:
+        return {"whatweb": [json.loads(l) for l in p.stdout.splitlines() if l.startswith("{")], "tools": ["whatweb"]}
+    except ValueError:
+        return {"whatweb_raw": p.stdout[:4000], "tools": ["whatweb"]}
