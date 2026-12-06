@@ -63,6 +63,43 @@ class T(unittest.TestCase):
         self.assertTrue(p.number_in("0021 01 004455 30 1", "<td>0021-01-004455-30-1</td>"))
         self.assertFalse(p.number_in("9999999999", txt))
 
+    def test_mirror_domains_filter(self):
+        html = ('<h1>Link Alternatif</h1><a href="https://slot-a.com">1</a><a href="https://www.slot-b.net/x">2</a>'
+                '<a href="https://facebook.com/p">fb</a><a href="https://www.alibaba.com">ali</a>'
+                '<a href="https://www.miit.gov.cn">icp</a><a href="https://komdigi.go.id">gov</a>'
+                '<a href="https://play.google.com/store">play</a><a href="/home">self</a>')
+        keep, drop = p.mirror_domains(html, "https://seed.com/link-alternatif", "seed.com")
+        self.assertEqual(keep, ["slot-a.com", "slot-b.net"])
+        self.assertEqual(set(drop), {"facebook.com", "alibaba.com", "miit.gov.cn", "komdigi.go.id", "google.com"})
+
+    def test_is_alt_page(self):
+        from harness.stages.altlinks import is_alt_page
+        self.assertTrue(is_alt_page("https://seed.com/link-alternatif", "<h1>Link Alternatif Resmi</h1>"))
+        self.assertFalse(is_alt_page("https://seed.com/", "<h1>Link Alternatif</h1>"))  # redirected to home
+        self.assertFalse(is_alt_page("https://seed.com/link-alternatif", "<h1>Consumer Electronics</h1>"))
+
+    def test_payment_labeled_cards(self):
+        txt = ("Bank: BCA\nNo. Rek: 7390 1188 42\nA/N: Sinar Jaya\n"
+               "Bank : Mandiri\nNomor Rekening : 123-00-4455667-8\nAtas Nama : Budi Santoso\n"
+               "E-Wallet: OVO\nNo Rek: 0812-8899-1122\nA/N: SLOT123\n")
+        r = p.payment(txt)
+        got = {(x["provider"], x["number"], x["owner"]) for x in r["bank"] + r["ewallet"]}
+        self.assertIn(("BCA", "7390118842", "Sinar Jaya"), got)
+        self.assertIn(("MANDIRI", "1230044556678", "Budi Santoso"), got)
+        self.assertEqual(r["ewallet"][0]["provider"], "OVO")
+        self.assertEqual(r["ewallet"][0]["owner"], "SLOT123")
+        self.assertTrue(all(x["via"] == "label" for x in r["bank"]))
+
+    def test_payment_labeled_needs_provider(self):
+        r = p.payment("Silakan transfer dana ke rekening 1234567890 a/n Admin")
+        self.assertEqual(r["bank"] + r["ewallet"], [])  # lowercase 'dana' is a word, not the e-wallet
+
+    def test_payment_new_banks_and_no_dup(self):
+        r = p.payment("BANK MEGA 4455667788 a/n PT Maju | Rekening BJB: 0099887766 a/n CV Untung")
+        nums = [x["number"] for x in r["bank"]]
+        self.assertEqual(sorted(nums), ["0099887766", "4455667788"])
+        self.assertEqual(len(nums), len(set(nums)))
+
     def test_content_and_legal(self):
         s = p.content_signals("SLOT GACOR hari ini! Bonus New Member 100%. Deposit & WD cepat. Togel pasaran Hongkong, Sydney. "
                               "RTP 96.5% 97% 95,1%")
